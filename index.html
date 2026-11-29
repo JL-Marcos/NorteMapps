@@ -2001,7 +2001,7 @@
         var imCabina = instanciada(caja(), '#3C4A55', N_COL);
         var imCartel = instanciada(caja(), '#F2C300', N_COL);
         imCartel.material.emissive = new THREE.Color('#5A4700');
-        var geoRueda = new THREE.CylinderGeometry(1, 1, 1, 8);   // 8 lados (antes 10): -8 triangulos por rueda, 240 ruedas geoRueda.rotateX(Math.PI / 2);
+        var geoRueda = new THREE.CylinderGeometry(1, 1, 1, 8); geoRueda.rotateX(Math.PI / 2);   // 8 lados (antes 10): -8 triangulos por rueda, 240 ruedas
         var imRueda = instanciada(geoRueda, '#1A1A1A', N_COL * 4);
         var colectivos = [];
         var smC = 17, azC = function () { smC = (smC * 16807) % 2147483647; return smC / 2147483647; };
@@ -2159,7 +2159,7 @@
         // sin importar cuantas sean). Cada una vaga cerca de "su" punto: 8 junto a lugares del mapa (carrito, cancha, almacen, huerta, perritos, gimnasio, humedal)
         // y el resto a un costado de las calles. No tienen colision con la camara (igual que los perros) pero SI esquivan casas, rejas y volumenes (bloqueado()).
         var nPers = params.get('personas') !== null ? Math.max(0, Math.min(60, parseInt(params.get('personas'), 10) || 0)) : 20;
-        var personasVagan = [], imPTorso, imPCabeza, imPPierna, imPBrazo;
+        var personasVagan = [], imPTorso, imPCabeza, imPPierna, imPBrazo, imPPelo, imPMelena;
         function dentroTerritorio(x, z) {
           var lim = self_limite, d = false;
           for (var a = 0, b = lim.length - 1; a < lim.length; b = a++) { if ((lim[a][1] > z) !== (lim[b][1] > z) && x < (lim[b][0] - lim[a][0]) * (z - lim[a][1]) / (lim[b][1] - lim[a][1]) + lim[a][0]) d = !d; }
@@ -2187,15 +2187,21 @@
           var geoPierna = caja(); geoPierna.translate(0, -0.5, 0);   // pivote arriba: oscila desde la cadera
           var geoBrazo = caja(); geoBrazo.translate(0, -0.5, 0);     // pivote arriba: oscila desde el hombro
           imPPierna = instanciada(geoPierna, '#ffffff', nPers * 2); imPBrazo = instanciada(geoBrazo, '#ffffff', nPers * 2);
+          // pelo (diversidad): todas llevan un casquete corto; una de cada dos suma una melena larga que cae por la espalda
+          var nLargo = Math.floor((nPers + 1) / 2);
+          imPPelo = instanciada(caja(), '#ffffff', nPers); imPMelena = instanciada(caja(), '#ffffff', nLargo);
+          var peloCols = ['#1B1512', '#2B1D14', '#4A3222', '#6B4A2F', '#9A7B4F', '#141414'];
           // ropa y piel (los abrigos oscuros y de colores de las fotos de referencia)
           var rops = ['#1E1E22', '#5B4B7A', '#8A8D90', '#B5473B', '#E59A8B', '#3E5C76', '#2F4F3E', '#C9A66B'], pants = ['#23262B', '#33415C', '#4A3B2E', '#1B1B1B', '#5A5F66'], pieles = ['#E1B592', '#C99A74', '#A87654', '#8A5A3C', '#EBC5A5'], cc = new THREE.Color();
           personasVagan = homes.map(function (hm, i) {
             var rr = rngK(9000 + i), ro = rops[Math.floor(rr() * rops.length)];
             imPTorso.setColorAt(i, cc.set(ro)); imPCabeza.setColorAt(i, cc.set(pieles[Math.floor(rr() * pieles.length)]));
             for (var k = 0; k < 2; k++) { imPPierna.setColorAt(i * 2 + k, cc.set(pants[i % pants.length])); imPBrazo.setColorAt(i * 2 + k, cc.set(ro)); }
-            return { x: hm.x, z: hm.z, hx: hm.x, hz: hm.z, tx: hm.x, tz: hm.z, rumbo: rr() * 6.283, fase: rr() * 6, espera: rr() * 3000, alto: 0.93 + rr() * 0.14 };
+            var largo = i % 2 === 0, cp = peloCols[Math.floor(rr() * peloCols.length)];
+            imPPelo.setColorAt(i, cc.set(cp)); if (largo) imPMelena.setColorAt(i / 2, cc.set(cp));
+            return { x: hm.x, z: hm.z, hx: hm.x, hz: hm.z, tx: hm.x, tz: hm.z, rumbo: rr() * 6.283, fase: rr() * 6, espera: rr() * 3000, alto: 0.93 + rr() * 0.14, melena: largo ? i / 2 : -1 };
           });
-          [imPTorso, imPCabeza, imPPierna, imPBrazo].forEach(function (im) { im.instanceColor.needsUpdate = true; });
+          [imPTorso, imPCabeza, imPPierna, imPBrazo, imPPelo, imPMelena].forEach(function (im) { im.instanceColor.needsUpdate = true; });
         }
         var qPierna = new THREE.Quaternion(), vPers = 1.2;
         function actualizarPersonas(dt) {
@@ -2222,14 +2228,16 @@
             var a = andando ? Math.sin(p.fase) * 0.55 : 0, h = p.alto;
             ponerParte(imPTorso, i, 0, 1.1 * h, 0, 0.24, 0.6 * h, 0.42);
             ponerParte(imPCabeza, i, 0.02, 1.52 * h, 0, 0.22, 0.22, 0.2);
+            ponerParte(imPPelo, i, 0.015, 1.635 * h, 0, 0.25, 0.1, 0.23);                                  // casquete: cubre la parte alta de la cabeza
+            if (p.melena >= 0) ponerParte(imPMelena, p.melena, -0.105, 1.47 * h, 0, 0.07, 0.34 * h, 0.22);   // melena larga: cae por detras hasta los hombros
             [-1, 1].forEach(function (sg, k) {
               qPierna.setFromAxisAngle(eZ, a * sg); ponerParte(imPPierna, i * 2 + k, 0, 0.8 * h, sg * 0.1, 0.13, 0.8 * h, 0.15, qPierna);
               qPierna.setFromAxisAngle(eZ, -a * sg); ponerParte(imPBrazo, i * 2 + k, 0, 1.38 * h, sg * 0.27, 0.1, 0.55 * h, 0.1, qPierna);
             });
           }
-          [imPTorso, imPCabeza, imPPierna, imPBrazo].forEach(function (im) { im.instanceMatrix.needsUpdate = true; });
+          [imPTorso, imPCabeza, imPPierna, imPBrazo, imPPelo, imPMelena].forEach(function (im) { im.instanceMatrix.needsUpdate = true; });
         }
-        this.personasInfo = { n: personasVagan.length, trisCadaUna: 72, triangulos: personasVagan.length * 72 };
+        this.personasInfo = { n: personasVagan.length, trisCadaUna: 72, conPelo: 84, melenasLargas: personasVagan.filter(function (q) { return q.melena >= 0; }).length, triangulos: personasVagan.length * 84 + personasVagan.filter(function (q) { return q.melena >= 0; }).length * 12 };
         this.personas = personasVagan;
 
         var self_colisiones = this.colisiones;
