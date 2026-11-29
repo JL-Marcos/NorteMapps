@@ -1,0 +1,79 @@
+{
+  "segmentos": [
+    {
+      "inicio": 0.0,
+      "fin": 3.52,
+      "texto": "Hola, estás aquí en el Centro Comunitario de Salud Familiar,"
+    },
+    {
+      "inicio": 3.54,
+      "fin": 9.7,
+      "texto": "CECOF. Para llegar al CECOF tienes que llegar a las calles"
+    },
+    {
+      "inicio": 9.72,
+      "fin": 11.54,
+      "texto": "Chuquicamata con Antofagasta."
+    },
+    {
+      "inicio": 11.56,
+      "fin": 17.62,
+      "texto": "En el CECOF todos nos sentimos seguros y nos"
+    },
+    {
+      "inicio": 17.64,
+      "fin": 20.34,
+      "texto": "sentimos así como si fueran nuestra segunda casa."
+    },
+    {
+      "inicio": 20.36,
+      "fin": 25.66,
+      "texto": "Como que todos somos familia aquí y no sé, es bacán estar aquí."
+    },
+    {
+      "inicio": 25.68,
+      "fin": 27.82,
+      "texto": "Uno se siente querido, se divierte."
+    },
+    {
+      "inicio": 27.84,
+      "fin": 30.0,
+      "texto": "Y se siente muy seguro."
+    },
+    {
+      "inicio": 31.84,
+      "fin": 38.4,
+      "texto": "En el CECOF hay muchas cosas, hay médicos, hay psicólogos,"
+    },
+    {
+      "inicio": 38.42,
+      "fin": 39.38,
+      "texto": "hay asistentes sociales."
+    },
+    {
+      "inicio": 39.96,
+      "fin": 45.26,
+      "texto": "Igual hay niños que cuentan su problema a los que tienen más confianza."
+    },
+    {
+      "inicio": 47.24,
+      "fin": 50.86,
+      "texto": "También hay talleres de basketball, ping-pong, tenis,"
+    },
+    {
+      "inicio": 52.24,
+      "fin": 54.46,
+      "texto": "circo, fútbol de niñas y niños."
+    },
+    {
+      "inicio": 54.48,
+      "fin": 59.5,
+      "texto": "Taller de cine, taller de patines, taller de radio y hip-hop."
+    },
+    {
+      "inicio": 59.52,
+      "fin": 61.94,
+      "texto": "Y también hay una radio comunitaria."
+    }
+  ]
+}

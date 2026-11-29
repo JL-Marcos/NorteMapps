@@ -1,0 +1,59 @@
+{
+  "segmentos": [
+    {
+      "inicio": 0.0,
+      "fin": 1.84,
+      "texto": "Hola, bienvenido."
+    },
+    {
+      "inicio": 1.86,
+      "fin": 7.7,
+      "texto": "Estás en el gimnasio, ubicado en Antofagasta y Chuquicamata."
+    },
+    {
+      "inicio": 8.52,
+      "fin": 11.47,
+      "texto": "En el gimnasio es amplio,"
+    },
+    {
+      "inicio": 12.8,
+      "fin": 16.98,
+      "texto": "hay baños, hay arcos de fútbol y de basketball."
+    },
+    {
+      "inicio": 17.0,
+      "fin": 22.4,
+      "texto": "Tiene asiento por niveles y está el mapa donde sale"
+    },
+    {
+      "inicio": 22.42,
+      "fin": 24.76,
+      "texto": "todas las cosas."
+    },
+    {
+      "inicio": 24.78,
+      "fin": 28.68,
+      "texto": "En el gimnasio se organizan talleres y entrenamientos,"
+    },
+    {
+      "inicio": 29.28,
+      "fin": 31.42,
+      "texto": "talleres de fútbol, talleres de ping pong,"
+    },
+    {
+      "inicio": 33.08,
+      "fin": 34.96,
+      "texto": "talleres de patinaje,"
+    },
+    {
+      "inicio": 36.08,
+      "fin": 40.62,
+      "texto": "entrenamiento de hip hop, que se llama el grupo se llama Norte Ground,"
+    },
+    {
+      "inicio": 42.18,
+      "fin": 45.3,
+      "texto": "entrenamiento de boxeo y talleres de fotografía."
+    }
+  ]
+}

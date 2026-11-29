@@ -1,0 +1,109 @@
+{
+  "segmentos": [
+    {
+      "inicio": 0.0,
+      "fin": 4.8,
+      "texto": "Las locomociones que pueden tomar para llegar al Cecof y al gimnasio de la Norte"
+    },
+    {
+      "inicio": 4.82,
+      "fin": 8.06,
+      "texto": "Grande son el colectivo Amarillo, 20-21"
+    },
+    {
+      "inicio": 8.82,
+      "fin": 13.72,
+      "texto": "y la micro pueden tomar la 22 o la 2."
+    },
+    {
+      "inicio": 14.32,
+      "fin": 17.7,
+      "texto": "La 22 pasa por la teja y después..."
+    },
+    {
+      "inicio": 17.72,
+      "fin": 21.76,
+      "texto": "Y también por la \"ñañe\" Zabala Y las dos también,"
+    },
+    {
+      "inicio": 21.78,
+      "fin": 24.24,
+      "texto": "pasa por la Yáñez pero no pasa por la teja."
+    },
+    {
+      "inicio": 24.26,
+      "fin": 26.98,
+      "texto": "Se viene directo por el puente Cau Cau"
+    },
+    {
+      "inicio": 29.64,
+      "fin": 32.32,
+      "texto": "y sigue para acá para dar las Ánimas."
+    },
+    {
+      "inicio": 32.98,
+      "fin": 35.24,
+      "texto": "Que también da un recorrido largo."
+    },
+    {
+      "inicio": 37.18,
+      "fin": 38.6,
+      "texto": "La 22 da casi..."
+    },
+    {
+      "inicio": 38.62,
+      "fin": 40.25,
+      "texto": "La única que baja es las dos."
+    },
+    {
+      "inicio": 42.54,
+      "fin": 47.24,
+      "texto": "Lo único que no baja para acá es para Antofagasta con Chuquicamata,"
+    },
+    {
+      "inicio": 47.26,
+      "fin": 51.62,
+      "texto": "la 22 y los colectivos."
+    },
+    {
+      "inicio": 52.52,
+      "fin": 55.96,
+      "texto": "En la esquina del Narigón, que eso es fácil de decirlo,"
+    },
+    {
+      "inicio": 55.98,
+      "fin": 60.82,
+      "texto": "le dicen al chofer del colectivo que quieren llegar a la esquina del Narigón."
+    },
+    {
+      "inicio": 60.84,
+      "fin": 66.72,
+      "texto": "Que acá ajusta la esquina del pasaje Antofagasta hasta donde está el Cecof y el"
+    },
+    {
+      "inicio": 66.74,
+      "fin": 67.48,
+      "texto": "gimnasio."
+    },
+    {
+      "inicio": 68.5,
+      "fin": 74.92,
+      "texto": "Y también en la micro 2, que la mayoría de las veces pasa"
+    },
+    {
+      "inicio": 74.94,
+      "fin": 78.24,
+      "texto": "por el pasaje Calama."
+    },
+    {
+      "inicio": 78.26,
+      "fin": 82.6,
+      "texto": "Se pueden bajarse justo en ese pasaje o pueden seguir hasta"
+    },
+    {
+      "inicio": 85.06,
+      "fin": 88.46,
+      "texto": "el paradero de la Norte 1, que está doblando en el pasaje Calama."
+    }
+  ]
+}

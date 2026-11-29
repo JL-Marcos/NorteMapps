@@ -1,0 +1,89 @@
+{
+  "segmentos": [
+    {
+      "inicio": 0.0,
+      "fin": 3.02,
+      "texto": "Hola, estás en las huertas comunitarias de la Norte Grande."
+    },
+    {
+      "inicio": 4.62,
+      "fin": 8.38,
+      "texto": "Las huertas se encuentran ubicadas unas y está atrás del Cecof,"
+    },
+    {
+      "inicio": 8.4,
+      "fin": 9.9,
+      "texto": "que es la mejor."
+    },
+    {
+      "inicio": 9.92,
+      "fin": 14.86,
+      "texto": "La otra que queda en la plaza recuperada, Marco Legal."
+    },
+    {
+      "inicio": 14.88,
+      "fin": 19.76,
+      "texto": "Y la otra que queda en la parte del final del pasaje Tacora,"
+    },
+    {
+      "inicio": 19.78,
+      "fin": 21.24,
+      "texto": "en el campamento."
+    },
+    {
+      "inicio": 21.82,
+      "fin": 23.5,
+      "texto": "La huerta sirve para muchas cosas."
+    },
+    {
+      "inicio": 23.52,
+      "fin": 29.54,
+      "texto": "Puede cultivar alimentos, frutas, vegetales y muchas"
+    },
+    {
+      "inicio": 29.56,
+      "fin": 31.16,
+      "texto": "plantas medicinales."
+    },
+    {
+      "inicio": 31.18,
+      "fin": 35.56,
+      "texto": "Como la ruda, la menta, el matico,"
+    },
+    {
+      "inicio": 36.22,
+      "fin": 38.34,
+      "texto": "las manzanillas, todo eso."
+    },
+    {
+      "inicio": 38.36,
+      "fin": 44.08,
+      "texto": "Para nosotros es bacán porque si necesitamos así alguna planta medicinal,"
+    },
+    {
+      "inicio": 44.1,
+      "fin": 47.2,
+      "texto": "por si estamos enfermos o cualquier cosa, lo podemos venir a conseguir acá al Cecof."
+    },
+    {
+      "inicio": 47.22,
+      "fin": 53.62,
+      "texto": "Y si queremos frutas o vegetales o verduras o cualquier cosa,"
+    },
+    {
+      "inicio": 53.64,
+      "fin": 55.22,
+      "texto": "lo venemos a buscar acá también."
+    },
+    {
+      "inicio": 55.9,
+      "fin": 58.1,
+      "texto": "Y es bacán porque son gratis."
+    },
+    {
+      "inicio": 58.7,
+      "fin": 61.82,
+      "texto": "Y esto todo queda en la Norte Grande."
+    }
+  ]
+}

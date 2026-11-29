@@ -1,0 +1,114 @@
+{
+  "segmentos": [
+    {
+      "inicio": 0.0,
+      "fin": 1.4,
+      "texto": "Están en la cancha"
+    },
+    {
+      "inicio": 1.42,
+      "fin": 2.6,
+      "texto": "♪"
+    },
+    {
+      "inicio": 2.62,
+      "fin": 4.64,
+      "texto": "esta en la cancha"
+    },
+    {
+      "inicio": 4.66,
+      "fin": 8.06,
+      "texto": "♪"
+    },
+    {
+      "inicio": 8.08,
+      "fin": 14.3,
+      "texto": "de la Norte Grande!"
+    },
+    {
+      "inicio": 14.36,
+      "fin": 15.7,
+      "texto": "♪"
+    },
+    {
+      "inicio": 18.12,
+      "fin": 23.74,
+      "texto": "Aquí en la Norte Grande 2 hay tres canchas dos buenas y una abandonada"
+    },
+    {
+      "inicio": 24.71,
+      "fin": 27.06,
+      "texto": "La cancha sirve para"
+    },
+    {
+      "inicio": 27.86,
+      "fin": 33.22,
+      "texto": "que los niños se divierrtan muy bien y que la pase bien Eh igual sirve para que los"
+    },
+    {
+      "inicio": 33.24,
+      "fin": 37.12,
+      "texto": "niños cuando están aburridos van a la cancha y se desahogan con la pelota."
+    },
+    {
+      "inicio": 39.64,
+      "fin": 40.96,
+      "texto": "¿Se ponen a pelear?"
+    },
+    {
+      "inicio": 41.88,
+      "fin": 44.28,
+      "texto": "Sí, algunas veces se ponen a pelear en la cancha."
+    },
+    {
+      "inicio": 44.3,
+      "fin": 45.56,
+      "texto": "Sí. Hay que ser realista."
+    },
+    {
+      "inicio": 45.58,
+      "fin": 46.02,
+      "texto": "Muchas veces."
+    },
+    {
+      "inicio": 46.04,
+      "fin": 47.01,
+      "texto": "¿Qué pasa?"
+    },
+    {
+      "inicio": 50.48,
+      "fin": 52.74,
+      "texto": "juegan basketball, fútbol,"
+    },
+    {
+      "inicio": 53.42,
+      "fin": 55.98,
+      "texto": "volleyball..."
+    },
+    {
+      "inicio": 56.0,
+      "fin": 57.42,
+      "texto": "¿No que también juegan balón mano?"
+    },
+    {
+      "inicio": 57.44,
+      "fin": 62.08,
+      "texto": "Eso. Es como que van botando la pelota, dando pases,"
+    },
+    {
+      "inicio": 62.1,
+      "fin": 65.96,
+      "texto": "pero solo tratar de meterle un gol al otro equipo,"
+    },
+    {
+      "inicio": 65.98,
+      "fin": 66.96,
+      "texto": "pero con las manos."
+    },
+    {
+      "inicio": 66.98,
+      "fin": 69.14,
+      "texto": "Sin el pie, no se puede utilizar el pie."
+    }
+  ]
+}
