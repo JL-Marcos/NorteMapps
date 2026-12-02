@@ -112,7 +112,7 @@
       window.dispatchEvent(new CustomEvent('norte-maps:tutorial'));
       window.dispatchEvent(new CustomEvent('norte-maps:llevando-cambio'));
     }
-    var TUT_TEXTO = { '': 'TUTORIAL\n1. Toca el cassette\nde la mesa', llevando: '2. Llevalo a la radio:\ntoca la radio', listo: '3. Listo! Asi se guardan\nlos relatos. Sal y trae\nlos 9 a la radio (mira\nel cartel de la puerta)' };
+    var TUT_TEXTO = { '': 'TUTORIAL\n1. Toca el cassette\nde la mesa', llevando: '2. Llevalo a la radio:\ntoca la radio', listo: '3. Listo! Asi se guardan\nlos relatos.\nSal por la puerta' };
 
     // ---------- 0c) mision secundaria: basura ----------
     // 5 montones de basura (las X rojas del mapa). Se recogen con un clic (quedan "llevando", en una bolsa en la mano)
@@ -202,9 +202,9 @@
     // calle Mamina, ~41 m al sur del Narigon (el punto con mas edificios a <= 60 m del almacen: 10 en una ventana de 40 m). Se cambia en AMB_POS_M.
     // Suena desde el primer gesto del usuario (los navegadores no dejan sonar antes), se carga entonces (no pesa en la carga inicial), cae con la
     // distancia como los demas sonidos posicionales pero mas lento (referencia 15 m reales) y se silencia dentro de las salas (CECOF y gimnasio).
-    // ?ambiente=0 lo quita; ?ambiente=0.3 lo baja (0 a 1; por defecto 0,6).
+    // ?ambiente=0 lo quita; ?ambiente=0.5 lo baja; ?ambiente=1.5 lo sube (0 a 2; por defecto 1; antes 0,6: José lo sintió bajo).
     var AMB_PARAM = new URLSearchParams(location.search).get('ambiente');
-    var AMB_VOL = AMB_PARAM === null ? 0.6 : Math.max(0, Math.min(1, parseFloat(AMB_PARAM) || 0));
+    var AMB_VOL = AMB_PARAM === null ? 1 : Math.max(0, Math.min(2, parseFloat(AMB_PARAM) || 0));
     var AMB_POS_M = { x: 3.3, z: 104.3 }, AMB_REF_M = 15, AMB_ROLLOFF = 0.9;
     var amb = window.NM_AMBIENTE = { estado: '', gain: null, objetivo: -1 };
     function iniciarAmbiente() {
@@ -702,6 +702,10 @@
         this.escala = escala; window.ESCALA_SON = escala;
         var params = new URLSearchParams(location.search);
         var mostrarRelleno = params.get('relleno') !== 'no';
+        // DETALLES DEL BARRIO (pedido de Jose, 2-dic, por etapas para comparar la fluidez en el telefono): ?detalles=0..3 (por defecto 3).
+        //   0 = como antes (nada de lo nuevo); 1 = juncos y troncos sin tapas + arboles de otras formas (copa redonda, cipres), arbustos, matorrales en zonas vacias y
+        //   el arbol rojo oscuro junto al carrito; 2 = ademas setos y lena con lona en los antejardines; 3 = ademas postes de hormigon.
+        var DETALLES = params.get('detalles') === null ? 3 : Math.max(0, Math.min(3, parseInt(params.get('detalles'), 10) || 0));
         var exagera = parseFloat(params.get('altura')) > 0 ? parseFloat(params.get('altura')) : 1;
 
         // --- 2. De grados (lon, lat) a metros de la escena ---
@@ -864,6 +868,88 @@
           v.ux = Math.cos(a); v.uz = Math.sin(a);       // eje "hacia la calle"
           v.vx = -Math.sin(a); v.vz = Math.cos(a);      // eje perpendicular
         });
+        // --- FACHADAS DE REFERENCIA (gimnasio y CECOF) a partir de las capturas de la calle que dejo Jose en referencias/ (2-dic) ---
+        // Las huellas, la colision, la puerta y el cassette NO cambian (siguen siendo VOLUMENES): solo cambia la forma de la envolvente.
+        // GIMNASIO: galpon de zinc ondulado gris claro; el hastial (22 m) da a la calle con techo de pendiente quebrada y una "V" de plancha
+        //   oscura en la fachada; alero de entrada sobre la puerta con dos postes. Cotas ESTIMADAS de la foto (sin medir; la puerta se tomo de ~2,5 m):
+        //   muros de 3,8 m, quiebre a 5,2 m a 1,75 m del borde y cumbrera a 7,6 m (antes: caja plana de 6 m).
+        // CECOF: casa baja de tinglado blanco con techo a dos aguas rojizo (zinc) y alero rojo sobre la puerta (la ala lila, la reja negra y el cierre
+        //   de la foto no se hicieron). Muros 2,7 m y cumbrera 4,2 m (antes: caja plana de 4 m).
+        // Una sola malla con color por vertice + textura (rayas) por edificio = 1 llamada de dibujo cada uno. ?fachadas=no devuelve las cajas.
+        function construirFachadaReferencia(tipo, vol, volEl) {
+          var E = escala, hx = vol.largo / 2, hz = vol.ancho / 2;   // m reales; x local = hacia la calle, z local = a lo largo de la fachada
+          var perf, cuerpo, techo, tex, tile;
+          if (tipo === 'gimnasio') {
+            perf = [[-hz, 0], [-hz, 3.8], [-hz + 1.75, 5.2], [0, 7.6], [hz - 1.75, 5.2], [hz, 3.8], [hz, 0]]; cuerpo = '#E4E7E6'; techo = '#C3C8C8'; tex = 'zinc'; tile = 1;
+          } else {
+            perf = [[-hz, 0], [-hz, 2.7], [0, 4.2], [hz, 2.7], [hz, 0]]; cuerpo = '#EFEDE6'; techo = '#8E3F31'; tex = 'tinglado'; tile = 1;
+          }
+          var pos = [], nor = [], col = [], uvs = [], cc = new THREE.Color();
+          function tri(a, b, c, color, nrm) {   // a, b, c = [x, y, z] en m reales; el color por vertice; la normal se calcula
+            var A = new THREE.Vector3().fromArray(a), B = new THREE.Vector3().fromArray(b), C = new THREE.Vector3().fromArray(c);
+            var n = nrm || new THREE.Vector3().subVectors(C, B).cross(new THREE.Vector3().subVectors(A, B)).normalize();
+            cc.set(color);
+            [A, B, C].forEach(function (V) {
+              pos.push(V.x * E, V.y * E, V.z * E); nor.push(n.x, n.y, n.z); col.push(cc.r, cc.g, cc.b);
+              uvs.push(Math.abs(n.x) > 0.5 ? V.z / tile : V.x / tile, V.y / tile);   // rayas verticales/horizontales segun la cara
+            });
+          }
+          function quad(a, b, c, d, color) { tri(a, b, c, color); tri(a, c, d, color); }
+          // envolvente: cada arista del perfil se extruye a lo largo de x (orden de vertices tal que la normal salga hacia afuera)
+          for (var i = 0; i < perf.length - 1; i++) {
+            var p0 = perf[i], p1 = perf[i + 1], techoCara = (p0[1] > 0 && p1[1] > 0 && !(p0[0] === p1[0]));
+            quad([-hx, p0[1], p0[0]], [-hx, p1[1], p1[0]], [hx, p1[1], p1[0]], [hx, p0[1], p0[0]], techoCara ? techo : cuerpo);
+          }
+          // tapas (hastiales) en x = +-hx: abanico desde el centro del perfil
+          var cy = 0, n = perf.length; perf.forEach(function (q) { cy += q[1]; }); cy /= n;
+          for (var j = 0; j < n; j++) {
+            var q0 = perf[j], q1 = perf[(j + 1) % n];
+            tri([hx, cy, 0], [hx, q0[1], q0[0]], [hx, q1[1], q1[0]], cuerpo, new THREE.Vector3(1, 0, 0));
+            tri([-hx, cy, 0], [-hx, q1[1], q1[0]], [-hx, q0[1], q0[0]], cuerpo, new THREE.Vector3(-1, 0, 0));
+          }
+          // piezas auxiliares (cajas orientadas) para la V, los aleros y los postes
+          function caja(w, h, d, x, y, z, rx, color) {
+            var g = new THREE.BoxGeometry(w, h, d).toNonIndexed(), M = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx || 0, 0, 0)), new THREE.Vector3(1, 1, 1));
+            g.applyMatrix4(M); var a = g.attributes.position.array, nn = g.attributes.normal.array;
+            for (var i2 = 0; i2 < a.length; i2 += 9) {
+              // las normales ya salen rotadas por applyMatrix4 (no se escalan); la tela de rayas usa la normal rotada
+              var nx = nn[i2], ny = nn[i2 + 1], nz = nn[i2 + 2]; cc.set(color);
+              for (var k = 0; k < 3; k++) {
+                var ix = i2 + k * 3;
+                pos.push(a[ix] * E, a[ix + 1] * E, a[ix + 2] * E); nor.push(nn[ix], nn[ix + 1], nn[ix + 2]); col.push(cc.r, cc.g, cc.b);
+                uvs.push(Math.abs(nn[ix]) > 0.5 ? a[ix + 2] / tile : a[ix] / tile, a[ix + 1] / tile);
+              }
+            }
+          }
+          function barra(z1, y1, z2, y2, esp, color, x) {   // barra en el plano de la fachada (x = delante del hastial)
+            var L = Math.hypot(z2 - z1, y2 - y1), ang = Math.atan2(y2 - y1, z2 - z1);
+            // caja de largo L a lo largo de z, girada en x por el angulo de la barra
+            caja(esp, esp, L, x, (y1 + y2) / 2, (z1 + z2) / 2, -ang, color);
+          }
+          if (tipo === 'gimnasio') {
+            // "V" de plancha oscura sobre el hastial (de la foto: desde ~5 m a cada lado del centro, justo bajo el techo, hasta ~3 m en el centro)
+            barra(-4.8, 5.7, 0, 3.0, 0.16, '#7E8586', hx + 0.06); barra(0, 3.0, 4.8, 5.7, 0.16, '#7E8586', hx + 0.06);
+            // alero de entrada sobre la puerta (que esta al centro de la cara): 6 m de ancho x 2,8 m de salida, a 3 m de alto, con 2 postes
+            caja(2.8, 0.1, 6, hx + 1.4, 3.05, 0, 0, '#6F7677'); caja(0.12, 3.0, 0.12, hx + 2.6, 1.5, -2.8, 0, '#4F5556'); caja(0.12, 3.0, 0.12, hx + 2.6, 1.5, 2.8, 0, '#4F5556');
+          } else {
+            // alero rojo (zinc) sobre la puerta: 3,4 m de ancho x 1,9 m de salida, a 2,5 m de alto, con 2 postes blancos
+            caja(1.9, 0.08, 3.4, hx + 0.95, 2.55, 0, 0, '#A63A2B'); caja(0.1, 2.5, 0.1, hx + 1.8, 1.25, -1.6, 0, '#F4F2EC'); caja(0.1, 2.5, 0.1, hx + 1.8, 1.25, 1.6, 0, '#F4F2EC');
+          }
+          var geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+          geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+          var cv = document.createElement('canvas'); cv.width = 128; cv.height = 128; var cx2 = cv.getContext('2d');
+          if (tex === 'zinc') {   // ondas verticales: periodo de 0,25 m (4 por metro)
+            for (var k2 = 0; k2 < 4; k2++) { var gr = cx2.createLinearGradient(k2 * 32, 0, k2 * 32 + 32, 0); gr.addColorStop(0, '#FFFFFF'); gr.addColorStop(0.5, '#D2D2D2'); gr.addColorStop(1, '#FFFFFF'); cx2.fillStyle = gr; cx2.fillRect(k2 * 32, 0, 32, 128); }
+          } else {                 // tablas horizontales: 7 por metro
+            cx2.fillStyle = '#FFFFFF'; cx2.fillRect(0, 0, 128, 128); cx2.fillStyle = '#C4C4C4';
+            for (var k3 = 0; k3 < 7; k3++) cx2.fillRect(0, Math.round(k3 * 128 / 7), 128, 2);
+          }
+          var tx = new THREE.CanvasTexture(cv); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; if (THREE.SRGBColorSpace) tx.colorSpace = THREE.SRGBColorSpace; else tx.encoding = THREE.sRGBEncoding;
+          var mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, map: tx, roughness: 0.9, side: THREE.DoubleSide, emissive: tipo === 'gimnasio' ? 0x2E2E2E : 0x262626 }));   // emisivo suave: en esta escena la luz es baja y el zinc claro de la foto se veia gris oscuro
+          crear('a-entity', {}, volEl).setObject3D('mesh', mesh);
+        }
+
         // true si el punto (metros reales) cae dentro de algun volumen, ampliado en "margen" metros
         function dentroDeVolumen(x, z, margen) {
           return Object.keys(VOLUMENES).some(function (k) {
@@ -993,9 +1079,36 @@
           var geoExt = new THREE.ShapeGeometry(formasExt); geoExt.rotateX(-Math.PI / 2);
           el.setObject3D('territorio-ext', malla(geoExt, '#C2D9BC', -2));
         }
+        var contadorRec = this.huellasRecortadas = { n: 0, ids: [] };
         (datos.edificios || []).forEach(function (e, k) {
           if (!e.real && !mostrarRelleno) return;
           var contorno = e.pts.map(function (p) { return aEscena(p[0], p[1]); });
+          // HUELLA SOBRE LA CALZADA (aviso de Jose, 2-dic: "una casa en Iquique esta sobre la calle", esquina Iquique con Tocopilla; en los datos es el
+          // jardin infantil real n.o 24, 447 m2, con 6 de sus 22 vertices dentro de la calzada). Si algun vertice cae dentro de la calzada, la huella se
+          // recorta con la recta del eje de esa calle, dejando 1,5 m de vereda: se pierde solo la esquina que invade y el resto del edificio no se mueve.
+          // En los datos actuales solo la afecta a ella. ?huellas=orig deja las huellas tal como vienen de OpenStreetMap.
+          if (params.get('huellas') !== 'orig') {
+            var peorD = 0, peorS = null;
+            contorno.forEach(function (pp) {
+              segsCalles.forEach(function (sg) {
+                var sx = sg[2] - sg[0], sz = sg[3] - sg[1], l2 = sx * sx + sz * sz, tt = l2 ? Math.max(0, Math.min(1, ((pp.x - sg[0]) * sx + (pp.y - sg[1]) * sz) / l2)) : 0;
+                var dd = Math.hypot(pp.x - (sg[0] + tt * sx), pp.y - (sg[1] + tt * sz)) - sg[4];
+                if (dd < peorD) { peorD = dd; peorS = sg; }
+              });
+            });
+            if (peorS) {
+              var sx0 = peorS[2] - peorS[0], sz0 = peorS[3] - peorS[1], sL = Math.hypot(sx0, sz0), nx0 = -sz0 / sL, nz0 = sx0 / sL;
+              var lat = function (pp) { return (pp.x - peorS[0]) * nx0 + (pp.y - peorS[1]) * nz0; };
+              var cm = 0; contorno.forEach(function (pp) { cm += lat(pp); }); var lado = cm >= 0 ? 1 : -1, off = peorS[4] + 1.5 * escala;
+              var rec = [];
+              for (var iR = 0; iR < contorno.length; iR++) {
+                var pA = contorno[iR], pB = contorno[(iR + 1) % contorno.length], fA = lado * lat(pA) - off, fB = lado * lat(pB) - off;
+                if (fA >= 0) rec.push(pA);
+                if ((fA >= 0) !== (fB >= 0)) { var tR = fA / (fA - fB); rec.push({ x: pA.x + tR * (pB.x - pA.x), y: pA.y + tR * (pB.y - pA.y) }); }
+              }
+              if (rec.length >= 3) { contorno = rec; contadorRec.n++; contadorRec.ids.push(k); }
+            }
+          }
           // Si la huella pisa la multicancha, la casa se corre (hacia el lado de menor desplazamiento) hasta quedar 1,5 m fuera.
           var vc = VOLUMENES.multicancha;
           if (vc) {
@@ -1351,8 +1464,8 @@
           // cartel SALIDA sobre la puerta (en el muro del frente, mirando hacia adentro)
           if (centro) {
             var zc = fondo / 2 - grosor / 2 - 0.02 * escala;
-            crear('a-box', { width: 2.2 * escala, height: 0.55 * escala, depth: 0.03 * escala, position: '0 ' + (2.55 * escala) + ' ' + zc, color: '#1E7A46' }, padre);
-            crear('a-entity', { text: 'value: SALIDA; align: center; color: #FFFFFF; width: ' + (3.4 * escala) + '; font: mozillavr', position: '0 ' + (2.55 * escala) + ' ' + (zc - 0.02 * escala), rotation: '0 180 0' }, padre);
+            crear('a-box', { width: 2.2 * escala, height: 0.55 * escala, depth: 0.03 * escala, position: (opc.puertaX || 0) + ' ' + (2.55 * escala) + ' ' + zc, color: '#1E7A46' }, padre);
+            crear('a-entity', { text: 'value: SALIDA; align: center; color: #FFFFFF; width: ' + (3.4 * escala) + '; font: mozillavr', position: (opc.puertaX || 0) + ' ' + (2.55 * escala) + ' ' + (zc - 0.02 * escala), rotation: '0 180 0' }, padre);
           }
           // la luz de cada sala es FOCAL (spot), la pone cada sala; ya no hay luz puntual central.
           // la camara se queda dentro de las paredes (margen mayor al plano cercano de la camara)
@@ -1367,12 +1480,12 @@
           var sala = crear('a-entity', { position: SALA_CECOF.x + ' ' + SALA_CECOF.y + ' ' + SALA_CECOF.z });
           raicesSala.push(sala);
           var dim = construirCaja(8, 4, sala, SALA_CECOF, { pared: { url: 'activos/texturas/panel.jpg', tile: 1.6, emis: 0.45 } });   // 8x4 METROS REALES; muros de panel acustico
-          // CARTEL DE MISION junto a la puerta de salida (idea de Jose, 2-dic): avisa, antes de salir, que hay que traer los relatos a la radio para
-          // abrir la funcion del gimnasio. Sin tildes ni enie: la fuente de texto de A-Frame (mozillavr) no las dibuja.
+          // CARTEL junto a la puerta de salida (idea de Jose, 2-dic): avisa que la funcion del gimnasio se abre al traer los 9 relatos a la radio
+          // (el tutorial solo explica el cassette y como se coloca; el cartel, la mision). Sin tildes ni enie: la fuente de texto de A-Frame (mozillavr) no las dibuja.
           (function () {
             var zc = dim.ancho / 2 - dim.grosor / 2 - 0.02 * escala;
-            crear('a-box', { width: 2.4 * escala, height: 1.45 * escala, depth: 0.03 * escala, position: (-2.3 * escala) + ' ' + (1.5 * escala) + ' ' + zc, color: '#2E2A33' }, sala);
-            crear('a-entity', { text: 'value: ANTES DE SALIR\nTrae los relatos del barrio\na la radio. Con los 9 se\nabre la funcion del gimnasio.; align: center; color: #FFE9A8; width: ' + (2.2 * escala) + '; wrapCount: 26', position: (-2.3 * escala) + ' ' + (1.5 * escala) + ' ' + (zc - 0.02 * escala), rotation: '0 180 0' }, sala);
+            crear('a-box', { width: 1.6 * escala, height: 0.85 * escala, depth: 0.03 * escala, position: (-2.1 * escala) + ' ' + (1.5 * escala) + ' ' + zc, color: '#2E2A33' }, sala);
+            crear('a-entity', { text: 'value: FUNCION EN EL GIMNASIO\nTrae los 9 relatos a la\nradio para abrirla.; align: center; color: #FFE9A8; width: ' + (1.5 * escala) + '; wrapCount: 24', position: (-2.1 * escala) + ' ' + (1.5 * escala) + ' ' + (zc - 0.02 * escala), rotation: '0 180 0' }, sala);
           })();
 
           // La radio: es el APARATO, no un cassette para recolectar. Su propio relato
@@ -1390,7 +1503,7 @@
               if (tutEstado() === 'llevando') {   // fin del tutorial: el cassette de la mesa queda guardado en la radio
                 tutCambiar('listo');
                 var sOk = modeloRadio.components['sound__ok']; if (sOk && sOk.loaded !== false) sOk.playSound();
-                mostrarAviso('Listo: asi se guardan los relatos en la radio. Sal por la puerta (SALIDA) y trae los relatos del barrio a la radio: con los 9 se abre la funcion del gimnasio.');
+                mostrarAviso('Listo: asi se guardan los relatos en la radio. Sal por la puerta (SALIDA).');
                 return;
               }
               if (contarLlevando() > 0) { depositarTodo(); return; }
@@ -1489,22 +1602,24 @@
         }
 
         function construirSalaGimnasio(salida) {
+          var PUERTA_GIM_X = -8.5;   // m reales: la puerta de entrada se corre hacia el lado de las gradas (muro izquierdo), decidido por Jose 2-dic
           var sala = crear('a-entity', { position: SALA_GIMNASIO.x + ' ' + SALA_GIMNASIO.y + ' ' + SALA_GIMNASIO.z });
           raicesSala.push(sala);
           // La sala tiene el tamano del volumen exterior del gimnasio (VOLUMENES.gimnasio): 22,1 m de ancho (x) por 30,3 m de fondo (z; la puerta
           // esta en el extremo +z, como la puerta exterior esta en el extremo del largo), 6 m de alto. Paredes y suelo con textura (activos/texturas/).
           var vg = VOLUMENES.gimnasio;
           var dim = construirCaja(vg.ancho, vg.alto, sala, SALA_GIMNASIO, {
-            fondoReal: vg.largo,
+            fondoReal: vg.largo, puertaX: PUERTA_GIM_X * escala,
             pared: { url: 'activos/texturas/pared-gimnasio.jpg', tile: 3, emis: 0.4 },
             suelo: { url: 'activos/texturas/piso-gimnasio.jpg', tile: 3, emis: 0.3 }
           });
-          // OJO: con el ancho real de la foto (1600x1066 px), un mural de 8 m de ancho da 5.33 m de alto (casi el techo de 6 m). Se mantiene en 6 m
-          // de ancho (4 m de alto), con margen de sobra.
-          var murWreal = 6, murW = murWreal * escala, murH = murW * 1066 / 1600;
+          // El mural se mantiene en 6 m de ancho; con el recorte (1600x606) mide 2,27 m de alto y su borde superior queda a 2,57 m,
+          // por debajo de los tableros de basquetbol (2,9 m).
+          var murWreal = 6, murW = murWreal * escala, murH = murW * 606 / 1600;   // imagen recortada por Jose (2-dic): 1600 x 606 px, sin suelo ni pared superior
           var zMural = -dim.fondo / 2 + dim.grosor + 0.02 * escala;   // DELANTE de la pared de atras (no dentro)
+          var MURAL_X_REAL = -5, xMural = MURAL_X_REAL * escala;   // Jose (2-dic): en el gimnasio real el mapa esta hacia el lado de las gradas (izquierda), no al centro. Ajustable aqui (m reales; 0 = centro)
           crear('a-plane', {
-            width: murW, height: murH, position: '0 ' + (murH / 2 + 0.3 * escala) + ' ' + zMural,
+            width: murW, height: murH, position: xMural + ' ' + (murH / 2 + 0.3 * escala) + ' ' + zMural,
             material: 'src: #mural-completo; roughness: 1; metalness: 0'
           }, sala);
           // PUNTITOS DE LUZ VERDE: uno sobre el icono de cada fragmento del mural. Apagado (gris oscuro) hasta que ese cassette queda
@@ -1513,8 +1628,9 @@
           function posicionarPuntitos() {
             Object.keys(puntitos).forEach(function (clave) {
               var uv = FRAGMENTOS_UV[clave];
-              var x = (uv[0] + AJUSTE_PUNTITOS.dx - 0.5) * murW;
-              var y = (murH / 2 + 0.3 * escala) + (0.5 - (uv[1] + AJUSTE_PUNTITOS.dy)) * murH;
+              var vRec = (uv[1] * 1066 - 375) / 606;   // FRAGMENTOS_UV se midio sobre la foto completa (1066 px de alto); el recorte empieza en la fila 375 y mide 606 (medido por correlacion: error 1/255)
+              var x = xMural + (uv[0] + AJUSTE_PUNTITOS.dx - 0.5) * murW;
+              var y = (murH / 2 + 0.3 * escala) + (0.5 - (vRec + AJUSTE_PUNTITOS.dy)) * murH;
               puntitos[clave].setAttribute('position', x + ' ' + y + ' ' + (zMural + 0.05 * escala));
             });
           }
@@ -1546,10 +1662,10 @@
           window.addEventListener('norte-maps:recoleccion', refrescarPuntitos);
 
           // LUZ FOCAL del gimnasio: un foco sobre el mural (la imagen queda iluminada), desde el techo a 6 m de la pared.
-          crear('a-entity', { id: 'objetivo-mural', position: '0 ' + (murH / 2 + 0.3 * escala) + ' ' + zMural }, sala);
+          crear('a-entity', { id: 'objetivo-mural', position: xMural + ' ' + (murH / 2 + 0.3 * escala) + ' ' + zMural }, sala);
           crear('a-entity', {
             light: 'type: spot; color: #FFF1D6; intensity: 3; angle: 42; penumbra: 0.4; decay: 1; distance: ' + (16 * escala) + '; target: #objetivo-mural',
-            position: '0 ' + (dim.alto - 0.25 * escala) + ' ' + (zMural + 6 * escala)
+            position: xMural + ' ' + (dim.alto - 0.25 * escala) + ' ' + (zMural + 6 * escala)
           }, sala);
 
           // GRADAS simples en la pared izquierda (4 escalones, el mas alto contra el muro), centradas en zCine. La pantalla esta enfrente
@@ -1585,7 +1701,116 @@
           });
           window.addEventListener('norte-maps:recoleccion', refrescarPantalla);
 
-          var puerta = crear('a-box', { width: 1 * escala, height: 2 * escala, depth: 0.1 * escala, position: '0 ' + escala + ' ' + (dim.fondo / 2 - dim.grosor), color: '#8C6A46' }, sala);
+
+          // ---------- CANCHA MIXTA (futbol + basquetbol), ARCOS, AROS y PUERTAS DE BANO / CAMARIN (idea de Jose, 2-dic) ----------
+          // Medidas estilizadas en metros reales (la sala mide 22,1 x 30,3): cancha de 15 x 28 m (x, z). Rayado = un plano con una textura de canvas
+          // (blanco = futbol: perimetro, linea central, circulo de 3 m, areas de 5 m con tramo de 3 m y punto penal; amarillo = basquetbol: zonas
+          // de 4,9 x 5,8 m, tiro libre y arco de 6,75 m). Arcos de futbol de 3 x 2 m en el suelo; sobre cada uno, un tablero de basquetbol sujeto a la
+          // pared (aro a 3,05 m). Todo el volumen (barras, tableros, aros, puertas) es UNA malla con color por vertice y las redes otra transparente:
+          // en total 6 llamadas de dibujo. Sin colision (son decorado). ?cancha=no los quita (para comparar).
+          if (!/[?&]cancha=no/.test(location.search)) (function () {
+            var E = escala, ZB = 14, XB = 7.5, ZW = dim.fondo / 2 / E - dim.grosor / 2 / E, XR = dim.ancho / 2 / E - dim.grosor / 2 / E;   // ZW / XR: cara interior de los muros (m)
+            function texCanvas(cv) { var t = new THREE.CanvasTexture(cv); if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace; else t.encoding = THREE.sRGBEncoding; return t; }
+            // 1) rayado
+            var cv = document.createElement('canvas'); cv.width = 1024; cv.height = 2048;
+            var c2 = cv.getContext('2d'); c2.scale(1024 / (2 * XB), 2048 / (2 * ZB)); c2.translate(XB, ZB);
+            function trazo(color, w, f) { c2.strokeStyle = color; c2.lineWidth = w; c2.beginPath(); f(); c2.stroke(); }
+            var BL = '#F4F4F0', AM = '#F2C230', LW = 0.09, PI = Math.PI;
+            trazo(BL, LW, function () { c2.rect(-XB + LW / 2, -ZB + LW / 2, 2 * XB - LW, 2 * ZB - LW); c2.moveTo(-XB, 0); c2.lineTo(XB, 0); });
+            trazo(BL, LW, function () { c2.arc(0, 0, 3, 0, 2 * PI); });
+            trazo(BL, LW, function () {   // areas de futbol: cuarto de circulo de 5 m desde cada palo (a +-1,5 m) + tramo recto de 3 m
+              c2.arc(-1.5, ZB, 5, PI, 1.5 * PI); c2.moveTo(-1.5, ZB - 5); c2.lineTo(1.5, ZB - 5); c2.moveTo(1.5, ZB - 5); c2.arc(1.5, ZB, 5, 1.5 * PI, 2 * PI);
+              c2.moveTo(-1.5 - 5, -ZB); c2.arc(-1.5, -ZB, 5, PI, 0.5 * PI, true); c2.moveTo(-1.5, -ZB + 5); c2.lineTo(1.5, -ZB + 5); c2.moveTo(1.5 + 5, -ZB); c2.arc(1.5, -ZB, 5, 0, 0.5 * PI);
+            });
+            c2.fillStyle = BL; [8, -8].forEach(function (z) { c2.beginPath(); c2.arc(0, z, 0.13, 0, 2 * PI); c2.fill(); });   // puntos penales
+            c2.save(); c2.beginPath(); c2.rect(-XB, -ZB, 2 * XB, 2 * ZB); c2.clip();
+            trazo(AM, LW, function () { c2.arc(0, 0, 1.8, 0, 2 * PI); });
+            [1, -1].forEach(function (s) {
+              trazo(AM, LW, function () { c2.moveTo(-2.45, s * ZB); c2.lineTo(-2.45, s * 8.2); c2.lineTo(2.45, s * 8.2); c2.lineTo(2.45, s * ZB); });   // zona
+              trazo(AM, LW, function () { c2.arc(0, s * 8.2, 1.8, 0, 2 * PI); });                                                                       // tiro libre
+              trazo(AM, LW, function () { if (s > 0) c2.arc(0, 14.3, 6.75, PI, 2 * PI); else c2.arc(0, -14.3, 6.75, 0, PI); });                     // triple
+            });
+            c2.restore();
+            var mCancha = new THREE.Mesh(new THREE.PlaneGeometry(2 * XB * E, 2 * ZB * E),
+              new THREE.MeshBasicMaterial({ map: texCanvas(cv), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, color: 0xDDDDDD }));
+            mCancha.rotation.x = -PI / 2; mCancha.position.y = 0.003; mCancha.renderOrder = 1;
+            crear('a-entity', {}, sala).setObject3D('mesh', mCancha);
+            // 2) barras, tableros, aros, puertas (opaco) y redes (transparente)
+            var piezas = [], quads = [], M4 = new THREE.Matrix4(), V3 = new THREE.Vector3(), V1 = new THREE.Vector3(1, 1, 1), ZZ = new THREE.Vector3(0, 0, 1);
+            function pz(g, x, y, z, q, color) { M4.compose(V3.set(x * E, y * E, z * E), q || new THREE.Quaternion(), V1); piezas.push({ g: g, m: M4.clone(), c: color }); }
+            function caja(w, h, d, x, y, z, color) { pz(new THREE.BoxGeometry(w * E, h * E, d * E), x, y, z, null, color); }
+            function barra(x1, y1, z1, x2, y2, z2, t, color) {
+              var d = new THREE.Vector3(x2 - x1, y2 - y1, z2 - z1);
+              pz(new THREE.BoxGeometry(t * E, t * E, d.length() * E), (x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2, new THREE.Quaternion().setFromUnitVectors(ZZ, d.normalize()), color);
+            }
+            function red(a, b, c, d, rep) {   // cuadrilatero (m) con celdas de ~12 cm
+              var w = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.12, h = Math.hypot(d[0] - a[0], d[1] - a[1], d[2] - a[2]) / 0.12;
+              quads.push({ p: [a, b, c, d], u: w, v: h });
+            }
+            var BLANCO = '#F2F2F2', TAB = '#EDEDED', ARO = '#F26A1B', PUERTA = '#6F8794';
+            [1, -1].forEach(function (s) {
+              var zf = s * ZB, zb = s * (ZB + 0.9), xg = 1.5, hg = 2, hb = 1, T = 0.08;
+              barra(-xg, 0, zf, -xg, hg, zf, T, BLANCO); barra(xg, 0, zf, xg, hg, zf, T, BLANCO); barra(-xg, hg, zf, xg, hg, zf, T, BLANCO);   // palos y travesano
+              barra(-xg, 0, zb, -xg, hb, zb, T, BLANCO); barra(xg, 0, zb, xg, hb, zb, T, BLANCO); barra(-xg, hb, zb, xg, hb, zb, T, BLANCO);   // fondo
+              barra(-xg, hg, zf, -xg, hb, zb, T, BLANCO); barra(xg, hg, zf, xg, hb, zb, T, BLANCO);                                              // bajada de la red
+              barra(-xg, 0.04, zf, -xg, 0.04, zb, T, BLANCO); barra(xg, 0.04, zf, xg, 0.04, zb, T, BLANCO); barra(-xg, 0.04, zb, xg, 0.04, zb, T, BLANCO);   // base
+              red([-xg, 0, zb], [xg, 0, zb], [xg, hb, zb], [-xg, hb, zb]);               // red de fondo
+              red([-xg, hg, zf], [xg, hg, zf], [xg, hb, zb], [-xg, hb, zb]);             // red de arriba
+              red([-xg, 0, zf], [-xg, 0, zb], [-xg, hb, zb], [-xg, hg, zf]);             // red lateral izquierda
+              red([xg, 0, zf], [xg, 0, zb], [xg, hb, zb], [xg, hg, zf]);                 // red lateral derecha
+              // tablero de basquetbol sujeto a la pared, sobre el arco
+              var zt = s * (ZW - 0.07 - 0.025);
+              caja(1.8, 1.05, 0.05, 0, 3.425, zt, TAB); caja(0.1, 0.5, 0.07, -0.6, 3.3, s * (ZW - 0.035), '#555555'); caja(0.1, 0.5, 0.07, 0.6, 3.3, s * (ZW - 0.035), '#555555');
+              caja(0.59, 0.03, 0.01, 0, 3.07, s * (ZW - 0.125), '#C9341F');
+              var zr = s * (ZW - 0.07 - 0.05 - 0.15 - 0.225);
+              pz(new THREE.TorusGeometry(0.225 * E, 0.012 * E, 4, 12), 0, 3.05, zr, new THREE.Quaternion().setFromEuler(new THREE.Euler(PI / 2, 0, 0)), ARO);
+              caja(0.05, 0.05, 0.16, 0, 3.05, s * (ZW - 0.07 - 0.05 - 0.07), ARO);
+              quads.push({ cil: true, x: 0, y: 3.05 - 0.2, z: zr });
+            });
+            // puertas BANO / CAMARIN en el muro de la pantalla (derecha), a cada lado de la pantalla (que esta en z = 2 m)
+            var xd = XR - 0.045, nombres = [['CAMARÍN', -3], ['BAÑO', 7]];
+            nombres.forEach(function (n) { caja(0.08, 2, 1, xd, 1, n[1], PUERTA); caja(0.05, 0.04, 0.14, xd - 0.05, 1, n[1] + 0.35, '#2B2F33'); });
+            // fusion
+            var pos = [], nor = [], col = [], cc = new THREE.Color();
+            piezas.forEach(function (pz2) {
+              var g = pz2.g.index ? pz2.g.toNonIndexed() : pz2.g.clone(); g.applyMatrix4(pz2.m);
+              var a = g.attributes.position.array, nn = g.attributes.normal.array; cc.set(pz2.c);
+              for (var i = 0; i < a.length; i++) { pos.push(a[i]); nor.push(nn[i]); }
+              for (var j = 0; j < a.length / 3; j++) col.push(cc.r, cc.g, cc.b);
+            });
+            var geoO = new THREE.BufferGeometry();
+            geoO.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geoO.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geoO.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+            var mO = new THREE.Mesh(geoO, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
+            crear('a-entity', {}, sala).setObject3D('mesh', mO);
+            // redes (grilla en un canvas, repetida)
+            var cr = document.createElement('canvas'); cr.width = 32; cr.height = 32; var c3 = cr.getContext('2d'); c3.strokeStyle = '#FFFFFF'; c3.lineWidth = 3; c3.strokeRect(0, 0, 32, 32);
+            var tr = texCanvas(cr); tr.wrapS = tr.wrapT = THREE.RepeatWrapping;
+            var rp = [], ru = [];
+            quads.forEach(function (q) {
+              if (q.cil) {   // red del aro: cono truncado abierto
+                var g = new THREE.CylinderGeometry(0.225 * E, 0.12 * E, 0.4 * E, 10, 1, true).toNonIndexed(); g.translate(q.x * E, q.y * E, q.z * E);
+                var a = g.attributes.position.array, u = g.attributes.uv.array;
+                for (var i = 0; i < a.length; i++) rp.push(a[i]); for (var k = 0; k < u.length; k += 2) ru.push(u[k] * 6, u[k + 1] * 3);
+                return;
+              }
+              var P = q.p.map(function (v) { return [v[0] * E, v[1] * E, v[2] * E]; }), U = [[0, 0], [q.u, 0], [q.u, q.v], [0, q.v]];
+              [0, 1, 2, 0, 2, 3].forEach(function (ix) { rp.push(P[ix][0], P[ix][1], P[ix][2]); ru.push(U[ix][0], U[ix][1]); });
+            });
+            var geoR = new THREE.BufferGeometry(); geoR.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); geoR.setAttribute('uv', new THREE.Float32BufferAttribute(ru, 2));
+            var mR = new THREE.Mesh(geoR, new THREE.MeshBasicMaterial({ map: tr, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide, color: 0xDDDDDD }));
+            crear('a-entity', {}, sala).setObject3D('mesh', mR);
+            // letreros de las puertas (canvas: la fuente de A-Frame no dibuja la enie ni las tildes)
+            nombres.forEach(function (n) {
+              var cs = document.createElement('canvas'); cs.width = 256; cs.height = 72; var c4 = cs.getContext('2d');
+              c4.fillStyle = '#1F4E79'; c4.fillRect(0, 0, 256, 72); c4.strokeStyle = '#FFFFFF'; c4.lineWidth = 4; c4.strokeRect(4, 4, 248, 64);
+              c4.fillStyle = '#FFFFFF'; c4.font = 'bold 40px sans-serif'; c4.textAlign = 'center'; c4.textBaseline = 'middle'; c4.fillText(n[0], 128, 38);
+              var ms = new THREE.Mesh(new THREE.PlaneGeometry(1.1 * E, 0.31 * E), new THREE.MeshBasicMaterial({ map: texCanvas(cs) }));
+              ms.rotation.y = -PI / 2; ms.position.set((xd - 0.045) * E, 2.35 * E, n[1] * E);
+              crear('a-entity', {}, sala).setObject3D('mesh', ms);
+            });
+          })();
+
+          var puerta = crear('a-box', { width: 1 * escala, height: 2 * escala, depth: 0.1 * escala, position: (PUERTA_GIM_X * escala) + ' ' + escala + ' ' + (dim.fondo / 2 - dim.grosor), color: '#8C6A46' }, sala);
           puerta.setAttribute('portal', 'destino: ' + salida.x + ' ' + (1.6 * escala) + ' ' + salida.z + '; mirara: ' + salida.mirX + ' ' + (1.6 * escala) + ' ' + salida.mirZ + '; interior: false');
         }
 
@@ -1641,7 +1866,8 @@
             var cxs = vol.cx * escala, czs = vol.cz * escala;
             // entidad girada: su eje local +x apunta hacia la calle (en A-Frame, girar -ang en Y)
             var volEl = crear('a-entity', { position: cxs + ' 0 ' + czs, rotation: '0 ' + (-vol.ang) + ' 0' });
-            crear('a-box', { width: 2 * hx, height: vh, depth: 2 * hz, position: '0 ' + (vh / 2) + ' 0', material: 'color: ' + vol.color + '; roughness: 1' }, volEl);
+            if (/[?&]fachadas=no/.test(location.search)) crear('a-box', { width: 2 * hx, height: vh, depth: 2 * hz, position: '0 ' + (vh / 2) + ' 0', material: 'color: ' + vol.color + '; roughness: 1' }, volEl);
+            else construirFachadaReferencia(p.tipo === 'gimnasio' ? 'gimnasio' : 'cecof', vol, volEl);
             cajasColision.push({ cx: cxs, cz: czs, ux: vol.ux, uz: vol.uz, vx: vol.vx, vz: vol.vz, hx: hx, hz: hz });
             // la puerta, POR FUERA de la cara frontal (apenas despegada del muro)
             var puertaExt = crear('a-box', {
@@ -2016,7 +2242,7 @@
         (function () {
           var N = 1100, minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
           POLI_HUMEDAL.forEach(function (q) { minX = Math.min(minX, q[0]); maxX = Math.max(maxX, q[0]); minZ = Math.min(minZ, q[1]); maxZ = Math.max(maxZ, q[1]); });
-          var geo = new THREE.ConeGeometry(0.07 * escala, 1, 4); geo.translate(0, 0.5, 0);
+          var geo = new THREE.ConeGeometry(0.07 * escala, 1, 4, 1, DETALLES >= 1); geo.translate(0, 0.5, 0);   // etapa 1: sin la base (queda pegada al suelo: 8 -> 4 triangulos)
           var mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, flatShading: true }), N);
           mesh.frustumCulled = false;
           var m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler(), col = new THREE.Color();
@@ -2538,6 +2764,78 @@
           self.juegosInfo = { encontrado: true, x: +elegido.x.toFixed(1), z: +elegido.z.toFixed(1), distCarritoM: elegido.r, anguloDesdeCalle: elegido.ang, triangulos: pos.length / 9, piezas: piezas.length };
         })(this);
 
+        // --- SEGUNDO PARQUE DE JUEGOS, DETRAS DEL CECOF Y EL GIMNASIO (pedido de Jose, 2-dic; foto referencias/detras del cecof y gimnasio.png) ---
+        // Mismos juegos que el del carrito (tobogan, columpio, sube y baja), en otro sitio: parte del punto medio de las caras traseras de los dos
+        // edificios y busca hacia atras (-u) el primer hueco libre con el mismo criterio de arriba; el area se alinea con el muro trasero (eje v).
+        // this.juegosInfo2 guarda lo elegido (si no hay sitio: encontrado=false). ?juegos2=no lo quita. POSICION CALCULADA, no medida sobre la foto.
+        (function (self) {
+          if (/[?&]juegos2=no/.test(location.search)) return;
+          var vg = VOLUMENES.gimnasio, vc = VOLUMENES.cecof; if (!vg || !vc) return;
+          var cx0 = ((vg.cx - vg.ux * vg.largo / 2) + (vc.cx - vc.ux * vc.largo / 2)) / 2 * escala, cz0 = ((vg.cz - vg.uz * vg.largo / 2) + (vc.cz - vc.uz * vc.largo / 2)) / 2 * escala;
+          var tx = vg.vx, tz = vg.vz, ryJ = Math.atan2(-tz, tx);                  // eje local x = a lo largo del muro trasero
+          function libre(cx, cz) {
+            for (var lx = -7.2; lx <= 7.21; lx += 1.2) for (var lz = -4.2; lz <= 4.21; lz += 1.4) {
+              var wx = cx + (lx * tx + lz * (-tz)) * escala, wz = cz + (lx * tz + lz * tx) * escala;
+              if (holguraCalle(wx, wz) < 1 * escala || bloqueado(wx, wz) || enPoli(wx, wz, POLI_HUMEDAL)) return false;
+            }
+            var cs = self.colisiones || [];
+            for (var ci = 0; ci < cs.length; ci++) if (Math.hypot(cs[ci].x - cx, cs[ci].z - cz) < cs[ci].radio + 8 * escala) return false;
+            return true;
+          }
+          var elegido = null;
+          for (var rJ = 4; rJ <= 70 && !elegido; rJ += 1) {
+            var angs = []; for (var k = 0; k < 24; k++) angs.push(k * 15);
+            angs.sort(function (a, b) { var fa = Math.min(Math.abs(a - 90), 360 - Math.abs(a - 90)), fb = Math.min(Math.abs(b - 90), 360 - Math.abs(b - 90)); return fa - fb; });   // 90 grados = justo hacia atras (-u)
+            for (var ia = 0; ia < angs.length && !elegido; ia++) {
+              var aJ = angs[ia] * Math.PI / 180, wx0 = cx0 + (Math.cos(aJ) * tx + Math.sin(aJ) * (-tz)) * rJ * escala, wz0 = cz0 + (Math.cos(aJ) * tz + Math.sin(aJ) * tx) * rJ * escala;
+              if (libre(wx0, wz0)) elegido = { x: wx0, z: wz0, r: rJ, ang: angs[ia] };
+            }
+          }
+          if (!elegido) { self.juegosInfo2 = { encontrado: false }; return; }
+          var piezas = [], E = escala, M4 = new THREE.Matrix4(), QQ = new THREE.Quaternion(), EU = new THREE.Euler(), V3 = new THREE.Vector3(), V1 = new THREE.Vector3(1, 1, 1);
+          function pieza(g, x, y, z, rx, ry, rz, color) { M4.compose(V3.set(x * E, y * E, z * E), QQ.setFromEuler(EU.set(rx || 0, ry || 0, rz || 0)), V1); piezas.push({ g: g, m: M4.clone(), c: color }); }
+          function caja(w, h, d, x, y, z, rz, color, rx) { pieza(new THREE.BoxGeometry(w * E, h * E, d * E), x, y, z, rx, 0, rz, color); }
+          function cil(r, h, x, y, z, rx, rz, color) { pieza(new THREE.CylinderGeometry(r * E, r * E, h * E, 6, 1), x, y, z, rx, 0, rz, color); }
+          // arena y borde
+          caja(13, 0.06, 7, 0, 0.03, 0, 0, '#6A6F74');
+          caja(13, 0.14, 0.14, 0, 0.07, -3.5, 0, '#4A4E52'); caja(13, 0.14, 0.14, 0, 0.07, 3.5, 0, '#4A4E52');
+          caja(0.14, 0.14, 7, -6.5, 0.07, 0, 0, '#4A4E52'); caja(0.14, 0.14, 7, 6.5, 0.07, 0, 0, '#4A4E52');
+          // TOBOGAN: torre (x = -5,2), escalera por atras y rampa hacia +x
+          [[-0.55, -0.55], [0.55, -0.55], [-0.55, 0.55], [0.55, 0.55]].forEach(function (o) { cil(0.06, 2.0, -5.2 + o[0], 1.0, o[1], 0, 0, '#EE8F66'); });
+          caja(1.3, 0.08, 1.3, -5.2, 2.0, 0, 0, '#C9663F');
+          caja(0.06, 0.5, 1.3, -5.85, 2.3, 0, 0, '#EE8F66'); caja(1.3, 0.5, 0.06, -5.2, 2.3, -0.65, 0, '#EE8F66'); caja(1.3, 0.5, 0.06, -5.2, 2.3, 0.65, 0, '#EE8F66');
+          [-0.35, 0.35].forEach(function (zz) { caja(0.06, 2.1, 0.06, -6.2, 1.0, zz, -0.3, '#EE8F66'); });
+          for (var pe = 0; pe < 5; pe++) caja(0.06, 0.06, 0.7, -6.45 + pe * 0.14, 0.35 + pe * 0.4, 0, 0, '#EE8F66');
+          caja(4.0, 0.06, 0.7, -2.78, 1.07, 0, -0.48, '#C9CDD0');
+          [-0.35, 0.35].forEach(function (zz) { caja(4.0, 0.14, 0.05, -2.78, 1.12, zz, -0.48, '#EE8F66'); });
+          // COLUMPIO (x = 0,8): 2 caballetes en A, viga y 2 asientos con cuerdas
+          [-1.7, 1.7].forEach(function (zz) { cil(0.05, 2.5, 0.8 + 0.4, 1.2, zz, 0, 0.33, '#2B2F33'); cil(0.05, 2.5, 0.8 - 0.4, 1.2, zz, 0, -0.33, '#2B2F33'); });
+          cil(0.05, 3.8, 0.8, 2.4, 0, Math.PI / 2, 0, '#2B2F33');
+          [-0.6, 0.6].forEach(function (zz) { caja(0.02, 1.8, 0.02, 0.8, 1.5, zz - 0.17, 0, '#8A8A8A'); caja(0.02, 1.8, 0.02, 0.8, 1.5, zz + 0.17, 0, '#8A8A8A'); caja(0.4, 0.04, 0.4, 0.8, 0.6, zz, 0, '#1F1F1F'); });
+          // SUBE Y BAJA (x = 4,6): apoyo, tabla inclinada y manillas
+          caja(0.25, 0.4, 0.5, 4.6, 0.2, 0, 0, '#555555'); caja(3.2, 0.08, 0.4, 4.6, 0.5, 0, 0.2, '#EE8F66');
+          caja(0.04, 0.3, 0.3, 5.77, 0.93, 0, 0.2, '#2B2F33'); caja(0.04, 0.3, 0.3, 3.43, 0.45, 0, 0.2, '#2B2F33');
+          // fusion: todas las piezas en una geometria con color por vertice
+          var pos = [], nor = [], col = [], cc = new THREE.Color();
+          piezas.forEach(function (pz) {
+            var g = pz.g.index ? pz.g.toNonIndexed() : pz.g.clone(); g.applyMatrix4(pz.m);
+            var a = g.attributes.position.array, n = g.attributes.normal.array; cc.set(pz.c);
+            for (var i = 0; i < a.length; i++) { pos.push(a[i]); nor.push(n[i]); }
+            for (var j = 0; j < a.length / 3; j++) col.push(cc.r, cc.g, cc.b);
+          });
+          var geoJ = new THREE.BufferGeometry();
+          geoJ.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geoJ.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geoJ.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+          var mJ = new THREE.Mesh(geoJ, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
+          mJ.rotation.y = ryJ;
+          var raizJ = crear('a-entity', { position: elegido.x + ' 0 ' + elegido.z });
+          raizJ.setObject3D('mesh', mJ);
+          // colision (circulos): tobogan, columpio, sube y baja
+          [[-3.0, 2.4], [0.8, 2.3], [4.6, 1.8]].forEach(function (o) {
+            self_colisiones.push({ x: elegido.x + (o[0] * tx) * escala, z: elegido.z + (o[0] * tz) * escala, radio: o[1] * escala });
+          });
+          self.juegosInfo2 = { encontrado: true, x: +elegido.x.toFixed(1), z: +elegido.z.toFixed(1), distDetrasM: elegido.r, anguloDesdeCalle: elegido.ang, triangulos: pos.length / 9, piezas: piezas.length };
+        })(this);
+
         // --- PANTALLA DEL VIDEOCLIP: en la cancha, sobre la pared de atras del gimnasio (el lugar de las fotos) ---
         // Bloqueada (oscura, con el avance de la mision) hasta depositar toda la basura; despues, un clic abre el videoclip.
         (function () {
@@ -2625,15 +2923,15 @@
         (function () {
           ARBOLES_BORDE = ARBOLES_BORDE.filter(function (q) { return !enPoli(q[0] * escala, q[1] * escala, POLI_AGUA) && holguraCalle(q[0] * escala, q[1] * escala) > 2.4 * escala; });   // ni en el agua ni sobre/junto a una calle   // ningun arbol dentro del agua
           var n = ARBOLES_BORDE.length; if (!n) return;
-          var geoTronco = new THREE.CylinderGeometry(0.2 * escala, 0.25 * escala, 2.2 * escala, 5); geoTronco.translate(0, 1.1 * escala, 0);
+          var geoTronco = new THREE.CylinderGeometry(0.2 * escala, 0.25 * escala, 2.2 * escala, 5, 1, DETALLES >= 1); geoTronco.translate(0, 1.1 * escala, 0);
           var geoCopa = new THREE.ConeGeometry(1.7 * escala, 5.2 * escala, 6); geoCopa.translate(0, 4.4 * escala, 0);
           var tronco = new THREE.InstancedMesh(geoTronco, new THREE.MeshStandardMaterial({ color: '#6B4F36', roughness: 1, flatShading: true }), n);
           var copa = new THREE.InstancedMesh(geoCopa, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, flatShading: true }), n);
-          var mat = new THREE.Matrix4(), col = new THREE.Color(), verdes = ['#2F6B3C', '#3A7A45', '#285C36', '#44854C'];
+          var mat = new THREE.Matrix4(), col = new THREE.Color(), verdes = DETALLES >= 1 ? ['#2F6B3C', '#3A7A45', '#285C36', '#44854C', '#4B6B35', '#5B7A3A', '#2A5A4A'] : ['#2F6B3C', '#3A7A45', '#285C36', '#44854C'];
           var sem = 21, az = function () { sem = (sem * 16807) % 2147483647; return sem / 2147483647; };
           for (var i = 0; i < n; i++) {
             var s = 0.8 + az() * 0.9;
-            mat.makeScale(s, s, s).setPosition(ARBOLES_BORDE[i][0] * escala, 0, ARBOLES_BORDE[i][1] * escala);
+            mat.makeScale(DETALLES >= 1 ? s * (0.85 + (i * 0.6180339 % 1) * 0.3) : s, DETALLES >= 1 ? s * (0.8 + (i * 0.7548777 % 1) * 0.55) : s, DETALLES >= 1 ? s * (0.85 + (i * 0.5698403 % 1) * 0.3) : s).setPosition(ARBOLES_BORDE[i][0] * escala, 0, ARBOLES_BORDE[i][1] * escala);   // etapa 1: proporciones distintas
             tronco.setMatrixAt(i, mat); copa.setMatrixAt(i, mat);
             copa.setColorAt(i, col.set(verdes[Math.floor(az() * verdes.length)]));
           }
@@ -2679,21 +2977,199 @@
           }
           this.nArboles = arboles.length;
         }
-        // Dibujo de todos los arboles (pampa + humedal) en 3 llamadas.
-        if (listaArboles.length) {
-          var nA = listaArboles.length, E = escala;
-          function geoArbol(rb, rt, h, y, seg) { var g = new THREE.CylinderGeometry(rt, rb, h, seg, 1); g.translate(0, y, 0); return g; }   // misma construccion que a-cylinder / a-cone
-          var imTronco = new THREE.InstancedMesh(geoArbol(0.2 * E, 0.2 * E, 2.2 * E, 1.1 * E, 6), new THREE.MeshStandardMaterial({ color: '#6B4F36', roughness: 1 }), nA);
-          var imCopa1 = new THREE.InstancedMesh(geoArbol(1.6 * E, 0, 3.4 * E, 3.4 * E, 7), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1 }), nA);
-          var imCopa2 = new THREE.InstancedMesh(geoArbol(1.1 * E, 0, 2.6 * E, 5.1 * E, 7), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1 }), nA);
-          var mA = new THREE.Matrix4(), cA = new THREE.Color();
-          listaArboles.forEach(function (a, i) {
-            mA.makeScale(a.tam, a.tam, a.tam).setPosition(a.x, 0, a.z);
-            imTronco.setMatrixAt(i, mA); imCopa1.setMatrixAt(i, mA); imCopa2.setMatrixAt(i, mA);
-            cA.set(a.verde); imCopa1.setColorAt(i, cA); imCopa2.setColorAt(i, cA);
+        // ============================== DETALLES DEL BARRIO (etapas 1 a 3; ver DETALLES arriba) ==============================
+        // Referencias: las capturas de la calle que dejo Jose en referencias/ (2-dic): arboles de formas distintas (copa redonda, cipres altos, uno de hojas rojo oscuro
+        // junto a los juegos), setos y arboles en los antejardines, lena apilada con lona azul tras la reja, matorral en los baldios, postes de hormigon.
+        // OJO: 576 de las 622 casas son de relleno inventado, asi que los antejardines son PROCEDURALES (inspirados en las fotos, no los patios reales).
+        // Se eligen unos 150 antejardines (casas con reja valida, a >= 10 m entre si, repartidos por todo el barrio) y a cada uno le toca una cosa. Deterministico (semilla fija).
+        var detalleItems = [];
+        this.detallesItems = detalleItems;   // (para las pruebas)
+        (function (self) {
+          if (DETALLES < 1) return;
+          var E = escala, rD = rngK(515151), I = { etapa: DETALLES, patios: 0, redondas: 0, cipreses: 0, arbustos: 0, matorrales: 0, setos: 0, lenas: 0, postes: 0, rojoCarrito: null };
+          self.detallesInfo = I;
+          var arbustos = [];
+          // --- puntos a evitar: puntos de interes y los dos parques de juegos ---
+          var pois = [];
+          (datos.puntos || []).forEach(function (q) { var s = aEscena(q.lon, q.lat); pois.push([s.x, s.y]); });
+          (datos.reciclaje || []).forEach(function (q) { var s = aEscena(q.lon, q.lat); pois.push([s.x, s.y]); });
+          [self.juegosInfo, self.juegosInfo2].forEach(function (j) { if (j && j.encontrado) pois.push([j.x, j.z, 9]); });
+          function distPOI(x, z) { var m = Infinity; for (var i = 0; i < pois.length; i++) m = Math.min(m, Math.hypot(x - pois[i][0], z - pois[i][1]) - (pois[i][2] ? pois[i][2] * E : 0)); return m; }
+          function enHuellaEstricta(x, z) {   // dentro de una casa, un volumen o una reja (sin margen, a diferencia de bloqueado())
+            if (dentroDeVolumen(x / E, z / E, 0.3)) return true;
+            for (var qi = 0; qi < polisEdif.length; qi++) {
+              var q = polisEdif[qi]; if (x < q.x0 || x > q.x1 || z < q.z0 || z > q.z1) continue;
+              var ins = false, n2 = q.pts.length;
+              for (var i2 = 0, j2 = n2 - 1; i2 < n2; j2 = i2++) {
+                var ax = q.pts[j2][0], az = q.pts[j2][1], bx = q.pts[i2][0], bz = q.pts[i2][1];
+                if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) ins = !ins;
+              }
+              if (ins) return true;
+            }
+            return false;
+          }
+          function libreAbierto(x, z, hol) { return dentroTerritorio(x, z) && !bloqueado(x, z) && holguraCalle(x, z) >= hol * E && !enPoli(x, z, POLI_HUMEDAL); }
+          function agregarArbol(forma, x, z, tam, color, sx, sy) { listaArboles.push({ x: x, z: z, tam: tam, verde: color, forma: forma, sx: sx || 1, sy: sy || 1 }); detalleItems.push({ t: forma, x: x, z: z }); I[forma === 'redonda' ? 'redondas' : 'cipreses']++; }
+          function agregarArbusto(x, z, tam, color) { arbustos.push({ x: x, z: z, tam: tam, c: color }); detalleItems.push({ t: 'arbusto', x: x, z: z }); }
+          var PAL_RED = ['#4E9F5B', '#3E8A4E', '#5FAE62', '#6B8F3C', '#4A6B34', '#7C8A3A', '#3F7A3E'], ROJOS = ['#A83A4C', '#942F42'], PAL_CIP = ['#2E5A36', '#27503A', '#36623C'], PAL_ARB = ['#3F7A3E', '#4F8A45', '#5E7F36', '#7A8A44'];
+          function colorRedonda() { return rD() < 0.16 ? ROJOS[Math.floor(rD() * 2)] : PAL_RED[Math.floor(rD() * PAL_RED.length)]; }
+          // --- 1) arbol rojo oscuro junto al carrito de comida (foto: junto a los juegos) ---
+          var qc = puntoPorNombre('Comida Rapida');
+          if (qc) {
+            var hecho = false;
+            for (var rr = 3; rr <= 9 && !hecho; rr += 1) for (var aa = 0; aa < 360 && !hecho; aa += 20) {
+              var x = qc.x + Math.cos(aa * Math.PI / 180) * rr * E, z = qc.y + Math.sin(aa * Math.PI / 180) * rr * E;
+              if (libreAbierto(x, z, 2.6) && distPOI(x, z) > 2.5 * E && !enHuellaEstricta(x, z)) { agregarArbol('redonda', x, z, 1.15, ROJOS[0], 1, 1); I.rojoCarrito = [+(x / E).toFixed(1), +(z / E).toFixed(1), rr]; hecho = true; }
+            }
+          }
+          // --- 2) antejardines: casas con reja valida, mezcladas, a >= 10 m entre si ---
+          var fk = {}; frentesCasas.forEach(function (f) { fk[f.k] = f; });
+          var vv = (typeof validas !== 'undefined' && validas) ? validas.slice() : [], patios = [];
+          for (var i = vv.length - 1; i > 0; i--) { var j = Math.floor(rD() * (i + 1)), tmp = vv[i]; vv[i] = vv[j]; vv[j] = tmp; }
+          vv.forEach(function (v) {
+            if (patios.length >= 150) return;
+            var f = fk[v.k]; if (!f || v.off < 1.0) return;
+            var offS = v.off * E, tt = 0.3 + rD() * 0.4;
+            var px = f.ax + f.ux * f.L * tt + f.nx * offS * 0.5, pz = f.az + f.uz * f.L * tt + f.nz * offS * 0.5;
+            if (holguraCalle(px, pz) < 0.4 * E || enHuellaEstricta(px, pz) || enPoli(px, pz, POLI_HUMEDAL) || distPOI(px, pz) < 4 * E) return;
+            for (var pi = 0; pi < patios.length; pi++) if (Math.hypot(px - patios[pi].x, pz - patios[pi].z) < 10 * E) return;
+            patios.push({ x: px, z: pz, ux: f.ux, uz: f.uz, nx: f.nx, nz: f.nz, off: v.off, vt: v.t });
           });
-          [imTronco, imCopa1, imCopa2].forEach(function (im, k) { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; im.frustumCulled = false; el.setObject3D('arboles-inst-' + k, im); });
-          this.arbolesInst = nA;
+          I.patios = patios.length;
+          var objetos = [];   // setos y lena (etapa 2)
+          patios.forEach(function (p) {
+            var r = rD(), tipo;
+            // los antejardines miden casi todos 1,0 a 1,4 m entre muro y reja (medido): setos y lena se ajustan a ese fondo
+            // tras rejas de tablones o pandereta (opacas, tipos 2 y 3) setos y lena no se verian: ahi solo arboles, que sobresalen
+            if (p.vt >= 2) tipo = r < 0.62 ? 'redonda' : 'cipres';
+            else if (r < 0.14) tipo = 'redonda'; else if (r < 0.22) tipo = 'cipres'; else if (r < 0.52) tipo = 'seto'; else if (r < 0.76) tipo = 'lena'; else tipo = 'arbusto';
+            if (tipo === 'redonda') agregarArbol('redonda', p.x, p.z, 0.45 + rD() * 0.3, colorRedonda(), 0.9 + rD() * 0.2, 0.85 + rD() * 0.4);
+            else if (tipo === 'cipres') agregarArbol('cipres', p.x, p.z, 0.7 + rD() * 0.5, PAL_CIP[Math.floor(rD() * 3)], 0.9 + rD() * 0.3, 0.9 + rD() * 0.3);
+            else if (tipo === 'arbusto') { agregarArbusto(p.x, p.z, 0.8 + rD() * 0.5, PAL_ARB[Math.floor(rD() * 4)]); agregarArbusto(p.x + p.ux * 1.1 * E, p.z + p.uz * 1.1 * E, 0.6 + rD() * 0.4, PAL_ARB[Math.floor(rD() * 4)]); }
+            else { objetos.push({ t: tipo, x: p.x, z: p.z, ux: p.ux, uz: p.uz, r: rD(), fondo: p.off }); detalleItems.push({ t: tipo, x: p.x, z: p.z, vt: p.vt, nx: p.nx, nz: p.nz }); I[tipo === 'seto' ? 'setos' : 'lenas']++; }
+          });
+          // --- 3) matorrales en las zonas mas vacias (lejos de todo punto de interes), 12 grupos de un arbol y 3 arbustos ---
+          var lim = self.limiteTerr || [], mnX = 1e9, mxX = -1e9, mnZ = 1e9, mxZ = -1e9;
+          lim.forEach(function (q) { mnX = Math.min(mnX, q[0]); mxX = Math.max(mxX, q[0]); mnZ = Math.min(mnZ, q[1]); mxZ = Math.max(mxZ, q[1]); });
+          var cands = [];
+          for (var it = 0; it < 5000 && lim.length; it++) {
+            var cx = mnX + rD() * (mxX - mnX), cz = mnZ + rD() * (mxZ - mnZ);
+            if (!libreAbierto(cx, cz, 3.5) || enPoli(cx, cz, POLI_AGUA)) continue;
+            cands.push({ x: cx, z: cz, d: distPOI(cx, cz) });
+          }
+          var grupos = [];   // repartidos: al azar entre los sitios vacios (a >= 30 m de todo punto de interes) y a >= 55 m entre si, para que no queden todos en un rincon
+          cands.filter(function (c) { return c.d >= 30 * E; }).forEach(function (c) {
+            if (grupos.length >= 14) return;
+            for (var gi = 0; gi < grupos.length; gi++) if (Math.hypot(c.x - grupos[gi].x, c.z - grupos[gi].z) < 55 * E) return;
+            grupos.push(c);
+          });
+          grupos.forEach(function (c) {
+            agregarArbol(rD() < 0.7 ? 'redonda' : 'cipres', c.x, c.z, 0.9 + rD() * 0.4, rD() < 0.7 ? colorRedonda() : PAL_CIP[0], 1, 0.9 + rD() * 0.4);
+            for (var k = 0; k < 3; k++) {
+              var ang = rD() * 6.283, rad = (1.2 + rD() * 1.8) * E, ax = c.x + Math.cos(ang) * rad, az = c.z + Math.sin(ang) * rad;
+              if (libreAbierto(ax, az, 2.5)) agregarArbusto(ax, az, 0.9 + rD() * 0.7, PAL_ARB[Math.floor(rD() * 4)]);
+            }
+            I.matorrales++;
+          });
+          self.detallesInfo.zonasVacias = grupos.map(function (c) { return [+(c.x / E).toFixed(0), +(c.z / E).toFixed(0), +(c.d / E).toFixed(0)]; });
+          // --- dibujo de los arbustos (octaedro aplastado, 8 triangulos) ---
+          if (arbustos.length) {
+            var geoAr = new THREE.OctahedronGeometry(0.7 * E, 0); geoAr.scale(1.4, 0.75, 1.4); geoAr.translate(0, 0.38 * E, 0);
+            var imAr = new THREE.InstancedMesh(geoAr, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, flatShading: true }), arbustos.length), mAr = new THREE.Matrix4(), cAr = new THREE.Color();
+            arbustos.forEach(function (a, i) { mAr.makeScale(a.tam, a.tam * (0.8 + (i * 0.618 % 1) * 0.5), a.tam).setPosition(a.x, 0, a.z); imAr.setMatrixAt(i, mAr); imAr.setColorAt(i, cAr.set(a.c)); });
+            imAr.instanceMatrix.needsUpdate = true; imAr.instanceColor.needsUpdate = true; imAr.frustumCulled = false; el.setObject3D('arbustos-inst', imAr); I.arbustos = arbustos.length;
+          }
+          // --- piezas fusionadas (color por vertice) para las etapas 2 y 3 ---
+          var Mx = new THREE.Matrix4(), Qx = new THREE.Quaternion(), Ex = new THREE.Euler(), Vx = new THREE.Vector3(), Ux = new THREE.Vector3(1, 1, 1);
+          function caja(lista, w, h, d, x, y, z, ry, color) { Mx.compose(Vx.set(x, y * E, z), Qx.setFromEuler(Ex.set(0, ry, 0)), Ux); lista.push({ g: new THREE.BoxGeometry(w * E, h * E, d * E), m: Mx.clone(), c: color }); }
+          function fusionar(lista) {
+            var pos = [], nor = [], col = [], cc = new THREE.Color();
+            lista.forEach(function (pz) {
+              var g = pz.g.index ? pz.g.toNonIndexed() : pz.g.clone(); g.applyMatrix4(pz.m);
+              var a = g.attributes.position.array, n = g.attributes.normal.array; cc.set(pz.c);
+              for (var i = 0; i < a.length; i++) { pos.push(a[i]); nor.push(n[i]); }
+              for (var j = 0; j < a.length / 3; j++) col.push(cc.r, cc.g, cc.b);
+            });
+            var g2 = new THREE.BufferGeometry();
+            g2.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g2.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g2.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+            return new THREE.Mesh(g2, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
+          }
+          // --- etapa 2: setos y lena con lona azul en los antejardines ---
+          if (DETALLES >= 2 && objetos.length) {
+            var pzs = [];
+            objetos.forEach(function (o) {
+              var ry = Math.atan2(-o.uz, o.ux);
+              var hS = 0.7 + o.r * 0.25, dS = Math.min(0.6, o.fondo * 0.5), dL = Math.min(0.8, o.fondo * 0.6);   // fondo ajustado al antejardin (1,0 a 1,4 m)
+              if (o.t === 'seto') caja(pzs, 2.2 + o.r * 1.2, hS, dS, o.x, hS / 2, o.z, ry, o.r < 0.5 ? '#4C8A44' : '#5F9448');
+              else {
+                caja(pzs, 1.7, 1.0, dL, o.x, 0.5, o.z, ry, o.r < 0.5 ? '#C48A55' : '#B07A48');
+                if (o.r > 0.25) caja(pzs, 1.8, 0.1, dL + 0.1, o.x, 1.05, o.z, ry, '#2C5FA8');   // lona azul (como en la foto de Isabel Rodas)
+              }
+            });
+            el.setObject3D('detalles-patios', fusionar(pzs));
+          }
+          // --- etapa 3: postes de hormigon (7,2 m) con travesano de madera, junto a la calzada, a >= 25 m entre si ---
+          if (DETALLES >= 3) {
+            var pzp = [], postes = [], lado = 1;
+            segsCalles.forEach(function (sg) {
+              var sx = sg[2] - sg[0], sz = sg[3] - sg[1], L = Math.hypot(sx, sz); if (!L) return;
+              var nP = Math.floor(L / E / 38), nx = -sz / L, nz = sx / L;
+              for (var k = 0; k < nP; k++) {
+                var tt = (k + 0.5) / nP; lado = -lado;
+                for (var ss = 0; ss < 2; ss++) {
+                  var sgn = ss ? -lado : lado, ox = sg[0] + sx * tt + nx * sgn * (sg[4] + 0.9 * E), oz = sg[1] + sz * tt + nz * sgn * (sg[4] + 0.9 * E);
+                  var bad = holguraCalle(ox, oz) < 0.5 * E || distPOI(ox, oz) < 4 * E || enPoli(ox, oz, POLI_HUMEDAL);
+                  for (var dd = 0; dd < 5 && !bad; dd++) bad = enHuellaEstricta(ox + (dd % 2 ? 0.25 : -0.25) * E * (dd > 0 ? 1 : 0), oz + (dd > 2 ? 0.25 : -0.25) * E * (dd > 0 ? 1 : 0));
+                  if (bad) continue;
+                  for (var pp = 0; pp < postes.length; pp++) if (Math.hypot(ox - postes[pp][0], oz - postes[pp][1]) < 25 * E) { bad = true; break; }
+                  if (bad || postes.length >= 70) continue;
+                  postes.push([ox, oz]); detalleItems.push({ t: 'poste', x: ox, z: oz });
+                  caja(pzp, 0.22, 7.2, 0.22, ox, 3.6, oz, 0, '#8C8A84');
+                  caja(pzp, 1.5, 0.12, 0.12, ox, 6.7, oz, Math.atan2(-nz, nx), '#6E5A44');
+                  self_colisiones.push({ x: ox, z: oz, radio: 0.3 * E });
+                  break;
+                }
+              }
+            });
+            if (pzp.length) el.setObject3D('detalles-postes', fusionar(pzp));
+            I.postes = postes.length;
+          }
+        })(this);
+
+        // Dibujo de todos los arboles (conos de la pampa y el humedal + formas nuevas de la etapa 1): llamadas = 3 (conos) + 2 (redonda, cipres) como maximo.
+        if (listaArboles.length) {
+          var E = escala, aj = DETALLES >= 1;
+          var gCono = listaArboles.filter(function (a) { return !a.forma; }), gRed = listaArboles.filter(function (a) { return a.forma === 'redonda'; }), gCip = listaArboles.filter(function (a) { return a.forma === 'cipres'; });
+          var troncos = gCono.concat(gRed);
+          function geoArbol(rb, rt, h, y, seg, abierto) { var g = new THREE.CylinderGeometry(rt, rb, h, seg, 1, !!abierto); g.translate(0, y, 0); return g; }   // misma construccion que a-cylinder / a-cone
+          var mA = new THREE.Matrix4(), cA = new THREE.Color();
+          function poner(im, lista, conColor, dist) {
+            lista.forEach(function (a, i) {
+              var sx = a.sx || 1, sy = a.sy || 1;
+              if (aj && !a.forma && dist) { sx = 0.9 + ((i * 0.618) % 1) * 0.25; sy = 0.85 + ((i * 0.7548) % 1) * 0.45; }   // etapa 1: los conos tampoco son todos iguales
+              mA.makeScale(a.tam * sx, a.tam * sy, a.tam * sx).setPosition(a.x, 0, a.z); im.setMatrixAt(i, mA);
+              if (conColor) im.setColorAt(i, cA.set(a.verde));
+            });
+            im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; im.frustumCulled = false;
+          }
+          var imTronco = new THREE.InstancedMesh(geoArbol(0.2 * E, 0.2 * E, 2.2 * E, 1.1 * E, 6, aj), new THREE.MeshStandardMaterial({ color: '#6B4F36', roughness: 1 }), troncos.length);
+          poner(imTronco, troncos, false, true); el.setObject3D('arboles-inst-0', imTronco);
+          if (gCono.length) {
+            var imCopa1 = new THREE.InstancedMesh(geoArbol(1.6 * E, 0, 3.4 * E, 3.4 * E, 7), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1 }), gCono.length);
+            var imCopa2 = new THREE.InstancedMesh(geoArbol(1.1 * E, 0, 2.6 * E, 5.1 * E, 7), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1 }), gCono.length);
+            poner(imCopa1, gCono, true, true); poner(imCopa2, gCono, true, true); el.setObject3D('arboles-inst-1', imCopa1); el.setObject3D('arboles-inst-2', imCopa2);
+          }
+          if (gRed.length) {   // copa redonda: icosaedro aplastado (20 triangulos) sobre el mismo tronco
+            var gR = new THREE.IcosahedronGeometry(1.5 * E, 0); gR.scale(1, 0.9, 1); gR.translate(0, 3.5 * E, 0);
+            var imRed = new THREE.InstancedMesh(gR, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, flatShading: true }), gRed.length);
+            poner(imRed, gRed, true, false); el.setObject3D('arboles-redondos', imRed);
+          }
+          if (gCip.length) {   // cipres: cono de 5 caras alto y delgado, sin base (5 triangulos)
+            var gC = new THREE.ConeGeometry(0.8 * E, 7 * E, 5, 1, true); gC.translate(0, 3.5 * E, 0);
+            var imCip = new THREE.InstancedMesh(gC, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, flatShading: true }), gCip.length);
+            poner(imCip, gCip, true, false); el.setObject3D('arboles-cipres', imCip);
+          }
+          this.arbolesInst = listaArboles.length;
         }
 
         // --- 10b. Minimapa: vista cenital fija del barrio, para ubicarse en contexto ---
@@ -3075,7 +3551,7 @@
       <audio id="audio-locomocion" src="activos/locomocion.mp3" preload="auto"></audio>
       <audio id="audio-huerta" src="activos/huerta.mp3" preload="auto"></audio>
       <!-- Foto real del mural pintado en el gimnasio (se muestra completa e iluminada en su sala). -->
-      <img id="mural-completo" src="activos/mural/mural-completo.jpg">
+      <img id="mural-completo" src="activos/mural/mural-completo%20recortado.jpg">
       <img id="tex-repisa" src="activos/texturas/repisa.png">
     </a-assets>
 
