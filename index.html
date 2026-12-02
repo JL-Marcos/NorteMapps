@@ -112,7 +112,7 @@
       window.dispatchEvent(new CustomEvent('norte-maps:tutorial'));
       window.dispatchEvent(new CustomEvent('norte-maps:llevando-cambio'));
     }
-    var TUT_TEXTO = { '': 'TUTORIAL\n1. Toca el cassette\nde la mesa', llevando: '2. Llevalo a la radio:\ntoca la radio', listo: '3. Listo! Asi se guardan\nlos relatos.\nSal por la puerta' };
+    var TUT_TEXTO = { '': 'TUTORIAL\n1. Toca el cassette\nde la mesa', llevando: '2. Llevalo a la radio:\ntoca la radio', listo: '3. Listo! Asi se guardan\nlos relatos. Sal y trae\nlos 9 a la radio (mira\nel cartel de la puerta)' };
 
     // ---------- 0c) mision secundaria: basura ----------
     // 5 montones de basura (las X rojas del mapa). Se recogen con un clic (quedan "llevando", en una bolsa en la mano)
@@ -132,8 +132,10 @@
     // ---------- 0d) interacciones menores del barrio ----------
     // Huerta (cosechar/plantar), perritos (ladran y se alegran), pelota de la cancha, fruta del almacen El Narigon y papas del
     // carrito. Decididas por Jose (ideas del 25-nov; el Narigon con FRUTA en vez de papas, 29-nov). Los sonidos se SINTETIZAN con
-    // Web Audio: no hay archivos (sin licencias ni peso extra) y NO son posicionales (suenan igual a cualquier distancia).
-    var ctxBarrio = null, bufRuido = null, tAvisoBarrio = 0;
+    // Web Audio: no hay archivos (sin licencias ni peso extra). Desde el 29-nov son POSICIONALES (PannerNode): se oyen desde donde ocurre la accion, y mas bajo cuanto mas lejos; ?sonidoplano=1 los devuelve a sonar igual a cualquier distancia.
+    var ctxBarrio = null, bufRuido = null, tAvisoBarrio = 0, salidaSon = null;
+    // Posicion espacial: 1 m real = 0,2 u de escena (escala 1:5). Hasta 4 m reales suena a volumen pleno; despues cae como 1/distancia (modelo "inverse" de PannerNode, rolloff 0,8).
+    var SON_REF_M = 4, SON_ROLLOFF = 0.8, SON_PLANO = new URLSearchParams(location.search).get('sonidoplano') === '1';
     function ctxAudio() {
       if (!ctxBarrio) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) ctxBarrio = new AC(); }
       if (ctxBarrio && ctxBarrio.state === 'suspended') ctxBarrio.resume();
@@ -144,18 +146,47 @@
       o.type = tipo; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t0 + dur);
       g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(vol, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
       if (lpHz) { var f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lpHz; o.connect(f); f.connect(g); } else o.connect(g);
-      g.connect(c.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+      g.connect(salidaSon || c.destination); o.start(t0); o.stop(t0 + dur + 0.02);
     }
     function nRuido(c, t0, dur, vol, hpHz) {
       if (!bufRuido) { bufRuido = c.createBuffer(1, c.sampleRate, c.sampleRate); var d = bufRuido.getChannelData(0); for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
       var s = c.createBufferSource(), g = c.createGain(), f = c.createBiquadFilter();
       s.buffer = bufRuido; f.type = 'highpass'; f.frequency.value = hpHz;
       g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      s.connect(f); f.connect(g); g.connect(c.destination); s.start(t0); s.stop(t0 + dur + 0.02);
+      s.connect(f); f.connect(g); g.connect(salidaSon || c.destination); s.start(t0); s.stop(t0 + dur + 0.02);
     }
-    function sonidoBarrio(nombre) {
+    // Pone el oyente (la camara) en el AudioListener del contexto: posicion y hacia donde mira. Se actualiza en cada sonido (duran menos de 1 s).
+    var vOy = null, vDir = null, camSon = null;
+    function ponerOyente(c) {
+      camSon = camSon || document.querySelector('[camera]'); var cc = camSon && camSon.getObject3D('camera'); if (!cc || !window.THREE) return;
+      vOy = vOy || new THREE.Vector3(); vDir = vDir || new THREE.Vector3();
+      cc.getWorldPosition(vOy); cc.getWorldDirection(vDir);
+      var L = c.listener;
+      if (L.positionX) { L.positionX.value = vOy.x; L.positionY.value = vOy.y; L.positionZ.value = vOy.z; L.forwardX.value = vDir.x; L.forwardY.value = vDir.y; L.forwardZ.value = vDir.z; L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0; }
+      else { L.setPosition(vOy.x, vOy.y, vOy.z); L.setOrientation(vDir.x, vDir.y, vDir.z, 0, 1, 0); }   // navegadores sin AudioParam en el oyente
+    }
+    // Nodo de salida para un sonido que ocurre en 'pos' (coordenadas de mundo {x,y,z}); sin pos (o con ?sonidoplano=1) sale directo, sin espacio.
+    function salidaPosicional(c, pos) {
+      if (!pos || SON_PLANO || !c.createPanner) return null;
+      var pn = c.createPanner(), e = (typeof ESCALA_SON !== 'undefined' ? ESCALA_SON : 0.2);
+      pn.panningModel = 'equalpower'; pn.distanceModel = 'inverse'; pn.refDistance = SON_REF_M * e; pn.rolloffFactor = SON_ROLLOFF;
+      if (pn.positionX) { pn.positionX.value = pos.x; pn.positionY.value = pos.y; pn.positionZ.value = pos.z; } else pn.setPosition(pos.x, pos.y, pos.z);
+      ponerOyente(c); pn.connect(c.destination); return pn;
+    }
+    // Posicion de mundo de un elemento de A-Frame (para situar su sonido).
+    var vPos = null;
+    function posDe(el) {
+      if (!el || !el.object3D || !window.THREE) return null;
+      vPos = vPos || new THREE.Vector3(); el.object3D.getWorldPosition(vPos);
+      return { x: vPos.x, y: vPos.y, z: vPos.z };
+    }
+    function sonidoBarrio(nombre, pos) {
       var c = ctxAudio(); if (!c) return;
       var t = c.currentTime + 0.01;
+      salidaSon = salidaPosicional(c, pos);
+      try { sintetizarBarrio(c, t, nombre); } finally { salidaSon = null; }
+    }
+    function sintetizarBarrio(c, t, nombre) {
       if (nombre === 'ladrido') { [0, 0.24].forEach(function (k) { nTono(c, t + k, 540, 190, 0.15, 'sawtooth', 0.32, 1100); nRuido(c, t + k, 0.08, 0.12, 500); }); }
       else if (nombre === 'mordisco') { nRuido(c, t, 0.07, 0.5, 2200); nRuido(c, t + 0.1, 0.06, 0.4, 2600); nTono(c, t + 0.05, 500, 900, 0.09, 'sine', 0.18); }
       else if (nombre === 'crujiente') { [0, 0.09, 0.19, 0.3].forEach(function (k) { nRuido(c, t + k, 0.06, 0.45, 1800); }); }
@@ -165,6 +196,44 @@
       else if (nombre === 'rebote') { nTono(c, t, 230, 90, 0.08, 'sine', 0.3); }
       else if (nombre === 'gol') { [523, 659, 784, 1046].forEach(function (f, i) { nTono(c, t + i * 0.12, f, f, 0.2, 'triangle', 0.3); }); }
     }
+    // ---------- Ambiente de avenida (posicional, en bucle) ----------
+    // Decidido por Jose (2-dic): audio de una avenida en la zona mas poblada cerca de El Narigon. Archivo: activos/ambiente-avenida.mp3
+    // (69 s, mono, 96 kbps, 0,8 MB; el final se mezclo con el inicio 4 s para que el bucle no tenga corte). Punto elegido midiendo los datos:
+    // calle Mamina, ~41 m al sur del Narigon (el punto con mas edificios a <= 60 m del almacen: 10 en una ventana de 40 m). Se cambia en AMB_POS_M.
+    // Suena desde el primer gesto del usuario (los navegadores no dejan sonar antes), se carga entonces (no pesa en la carga inicial), cae con la
+    // distancia como los demas sonidos posicionales pero mas lento (referencia 15 m reales) y se silencia dentro de las salas (CECOF y gimnasio).
+    // ?ambiente=0 lo quita; ?ambiente=0.3 lo baja (0 a 1; por defecto 0,6).
+    var AMB_PARAM = new URLSearchParams(location.search).get('ambiente');
+    var AMB_VOL = AMB_PARAM === null ? 0.6 : Math.max(0, Math.min(1, parseFloat(AMB_PARAM) || 0));
+    var AMB_POS_M = { x: 3.3, z: 104.3 }, AMB_REF_M = 15, AMB_ROLLOFF = 0.9;
+    var amb = window.NM_AMBIENTE = { estado: '', gain: null, objetivo: -1 };
+    function iniciarAmbiente() {
+      if (amb.estado || AMB_VOL <= 0) return;
+      var c = ctxAudio(); if (!c || !c.createPanner) return;
+      amb.estado = 'cargando';
+      fetch('activos/ambiente-avenida.mp3').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+        .then(function (b) { return new Promise(function (ok, no) { c.decodeAudioData(b, ok, no); }); })
+        .then(function (buf) {
+          var e = window.ESCALA_SON || 0.2, src = c.createBufferSource(), g = c.createGain(), pn = c.createPanner();
+          src.buffer = buf; src.loop = true; g.gain.value = 0;
+          pn.panningModel = 'equalpower'; pn.distanceModel = 'inverse'; pn.refDistance = AMB_REF_M * e; pn.rolloffFactor = AMB_ROLLOFF;
+          if (pn.positionX) { pn.positionX.value = AMB_POS_M.x * e; pn.positionY.value = 1.6 * e; pn.positionZ.value = AMB_POS_M.z * e; } else pn.setPosition(AMB_POS_M.x * e, 1.6 * e, AMB_POS_M.z * e);
+          src.connect(g); g.connect(pn); pn.connect(c.destination); src.start();
+          amb.gain = g; amb.panner = pn; amb.estado = 'sonando';
+        })
+        .catch(function (err) { amb.estado = 'error'; console.warn('Ambiente de avenida no disponible:', err); });
+    }
+    ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
+      window.addEventListener(ev, function uno() { ['pointerdown', 'keydown', 'touchstart'].forEach(function (e2) { window.removeEventListener(e2, uno, true); }); iniciarAmbiente(); }, true);
+    });
+    // En cada cuadro: el oyente sigue a la camara y el volumen baja a 0 dentro de las salas (x > 200).
+    function actualizarAmbiente(camX) {
+      if (amb.estado !== 'sonando' || !ctxBarrio) return;
+      ponerOyente(ctxBarrio);
+      var objetivo = camX > 200 ? 0 : AMB_VOL;
+      if (objetivo !== amb.objetivo) { amb.objetivo = objetivo; amb.gain.gain.setTargetAtTime(objetivo, ctxBarrio.currentTime, 0.35); }
+    }
+    document.addEventListener('visibilitychange', function () { if (ctxBarrio) { if (document.hidden) ctxBarrio.suspend(); else ctxBarrio.resume(); } });
     // Mensaje corto (2,8 s) en el mismo cartel de avisos.
     function avisoBarrio(texto) {
       var a = document.getElementById('aviso'); if (!a) return;
@@ -471,7 +540,7 @@
         this.va = new THREE.Vector3();
         this.el.object3D.position.set(0, this.r, 0);
       },
-      sonar: function (nombre, t) { if (t - this.tSon > 120) { this.tSon = t; sonidoBarrio(nombre); } },
+      sonar: function (nombre, t) { if (t - this.tSon > 120) { this.tSon = t; sonidoBarrio(nombre, posDe(this.el)); } },
       patear: function (dx, dz, rapidez) {
         var d = Math.hypot(dx, dz) || 1;
         this.vx = dx / d * rapidez; this.vz = dz / d * rapidez; this.vy = 0.5 * this.data.esc * 2.5;
@@ -517,7 +586,7 @@
         var linea = halfL - 0.15 * e;   // linea de los arcos (ver multicancha)
         if (Math.abs(this.x) > linea) {
           if (Math.abs(this.z) < 1.4 * e) {   // entre los palos (palos a +-1,5 m): GOL
-            this.vx = 0; this.vz = 0; this.enGol = 1300; sonidoBarrio('gol'); avisoBarrio('¡Gol!');
+            this.vx = 0; this.vz = 0; this.enGol = 1300; sonidoBarrio('gol', posDe(this.el)); avisoBarrio('¡Gol!');
           } else { this.x = this.x > 0 ? linea : -linea; this.vx = -this.vx * 0.7; if (vel > 0.3 * e) this.sonar('rebote', t); }
         }
         o.position.set(this.x, this.y, this.z);
@@ -630,7 +699,7 @@
         // --- 1. Escala (del HTML, o de ?escala= en la direccion) ---
         var param = parseFloat(new URLSearchParams(location.search).get('escala'));
         var escala = param > 0 ? param : this.data.escala;
-        this.escala = escala;
+        this.escala = escala; window.ESCALA_SON = escala;
         var params = new URLSearchParams(location.search);
         var mostrarRelleno = params.get('relleno') !== 'no';
         var exagera = parseFloat(params.get('altura')) > 0 ? parseFloat(params.get('altura')) : 1;
@@ -1298,6 +1367,13 @@
           var sala = crear('a-entity', { position: SALA_CECOF.x + ' ' + SALA_CECOF.y + ' ' + SALA_CECOF.z });
           raicesSala.push(sala);
           var dim = construirCaja(8, 4, sala, SALA_CECOF, { pared: { url: 'activos/texturas/panel.jpg', tile: 1.6, emis: 0.45 } });   // 8x4 METROS REALES; muros de panel acustico
+          // CARTEL DE MISION junto a la puerta de salida (idea de Jose, 2-dic): avisa, antes de salir, que hay que traer los relatos a la radio para
+          // abrir la funcion del gimnasio. Sin tildes ni enie: la fuente de texto de A-Frame (mozillavr) no las dibuja.
+          (function () {
+            var zc = dim.ancho / 2 - dim.grosor / 2 - 0.02 * escala;
+            crear('a-box', { width: 2.4 * escala, height: 1.45 * escala, depth: 0.03 * escala, position: (-2.3 * escala) + ' ' + (1.5 * escala) + ' ' + zc, color: '#2E2A33' }, sala);
+            crear('a-entity', { text: 'value: ANTES DE SALIR\nTrae los relatos del barrio\na la radio. Con los 9 se\nabre la funcion del gimnasio.; align: center; color: #FFE9A8; width: ' + (2.2 * escala) + '; wrapCount: 26', position: (-2.3 * escala) + ' ' + (1.5 * escala) + ' ' + (zc - 0.02 * escala), rotation: '0 180 0' }, sala);
+          })();
 
           // La radio: es el APARATO, no un cassette para recolectar. Su propio relato
           // esta siempre disponible. Un clic con las manos vacias lo reproduce/pausa;
@@ -1314,7 +1390,7 @@
               if (tutEstado() === 'llevando') {   // fin del tutorial: el cassette de la mesa queda guardado en la radio
                 tutCambiar('listo');
                 var sOk = modeloRadio.components['sound__ok']; if (sOk && sOk.loaded !== false) sOk.playSound();
-                mostrarAviso('Listo: asi se guardan los relatos en la radio. Sal por la puerta (SALIDA).');
+                mostrarAviso('Listo: asi se guardan los relatos en la radio. Sal por la puerta (SALIDA) y trae los relatos del barrio a la radio: con los 9 se abre la funcion del gimnasio.');
                 return;
               }
               if (contarLlevando() > 0) { depositarTodo(); return; }
@@ -1680,10 +1756,10 @@
             }
             function clicHuerta() {
               if (estado === 'lista') {
-                estado = 'vacia'; cosechasHuerta++; sonidoBarrio('cosecha'); escalarPlantas(1, 0.12, 350);
+                estado = 'vacia'; cosechasHuerta++; sonidoBarrio('cosecha', posDe(pivotes[0])); escalarPlantas(1, 0.12, 350);
                 avisoBarrio('Cosechaste una cama de la huerta (van ' + cosechasHuerta + '). Toca la tierra para plantar de nuevo.');
               } else if (estado === 'vacia') {
-                estado = 'creciendo'; sonidoBarrio('plantar'); escalarPlantas(0.12, 1, 9000);
+                estado = 'creciendo'; sonidoBarrio('plantar', posDe(pivotes[0])); escalarPlantas(0.12, 1, 9000);
                 avisoBarrio('Plantaste. Tarda unos segundos en crecer.');
                 clearTimeout(tCrece); tCrece = setTimeout(function () { estado = 'lista'; }, 9000);
               } else {
@@ -1745,7 +1821,7 @@
           // Se usa una caja invisible mas grande que el perro como zona de clic (el perro es chico y de varias piezas).
           var zona = e3('a-box', { width: 1.2 * escala, height: 0.9 * escala, depth: 0.6 * escala, position: (0.2 * escala) + ' ' + (0.45 * escala) + ' 0', material: 'opacity: 0; transparent: true; depthWrite: false' }, perro);
           hacerInteractivo(zona, function () {
-            sonidoBarrio('ladrido');
+            sonidoBarrio('ladrido', posDe(pr.el));
             pr.cola.setAttribute('animation__cola', 'property: object3D.rotation.y; from: -40; to: 40; dur: 80; dir: alternate; loop: true; easing: linear');
             clearTimeout(pr.tCola);
             pr.tCola = setTimeout(function () { animarPerros(audioPerros && !audioPerros.paused); }, 1600);   // vuelve a lo normal (quieta, o moviendose si suena el relato)
@@ -2092,7 +2168,7 @@
         var zonasVagan = perrosVagan.map(function (pv) {
           var z = e3('a-box', { width: 1.2 * escala, height: 0.9 * escala, depth: 1.2 * escala, position: pv.x + ' ' + (0.4 * escala) + ' ' + pv.z, material: 'opacity: 0; transparent: true; depthWrite: false' });
           hacerInteractivo(z, function () {
-            sonidoBarrio('ladrido');
+            sonidoBarrio('ladrido', { x: pv.x, y: 0.4 * escala, z: pv.z });
             pv.espera = 1800; pv.alegre = 1800; pv.salto = 560;
             lanzarCorazon(pv.x, 0.95 * escala, pv.z);
           });
@@ -2253,9 +2329,9 @@
           crear('a-box', { width: 0.1 * escala, height: 0.7 * escala, depth: 5.2 * escala, position: (hx + 0.08 * escala) + ' ' + (2.95 * escala) + ' 0', color: '#2E2A33' }, alm);
           crear('a-entity', { text: 'value: EL NARIGON; align: center; color: #FFE9A8; width: ' + (4.8 * escala) + '; font: mozillavr', position: (hx + 0.15 * escala) + ' ' + (2.95 * escala) + ' 0', rotation: '0 90 0' }, alm);
           // puerta (a la izquierda mirando al frente) y vitrina (a la derecha)
-          crear('a-box', { width: 0.06 * escala, height: 2.1 * escala, depth: 1.1 * escala, position: (hx + 0.03 * escala) + ' ' + (1.05 * escala) + ' ' + (-hz * 0.45), color: '#5B3F2B' }, alm);
-          crear('a-box', { width: 0.06 * escala, height: 1.3 * escala, depth: 2.8 * escala, position: (hx + 0.03 * escala) + ' ' + (1.25 * escala) + ' ' + (hz * 0.35), color: '#3A5368' }, alm);
-          crear('a-box', { width: 0.08 * escala, height: 0.08 * escala, depth: 2.9 * escala, position: (hx + 0.05 * escala) + ' ' + (0.6 * escala) + ' ' + (hz * 0.35), color: '#2E2A33' }, alm);
+          crear('a-box', { width: 0.1 * escala, height: 2.1 * escala, depth: 1.1 * escala, position: (hx + 0.07 * escala) + ' ' + (1.05 * escala) + ' ' + (-hz * 0.45), color: '#5B3F2B' }, alm);   // sobresale de la franja verde (0,06) para que no se disputen los pixeles (z-fighting)
+          crear('a-box', { width: 0.1 * escala, height: 1.3 * escala, depth: 2.8 * escala, position: (hx + 0.07 * escala) + ' ' + (1.25 * escala) + ' ' + (hz * 0.35), color: '#3A5368' }, alm);
+          crear('a-box', { width: 0.08 * escala, height: 0.08 * escala, depth: 2.9 * escala, position: (hx + 0.1 * escala) + ' ' + (0.6 * escala) + ' ' + (hz * 0.35), color: '#2E2A33' }, alm);
           // toldo a rayas verde y blanco, inclinado hacia la calle
           for (var i = 0; i < 7; i++) {
             crear('a-box', { width: 1.1 * escala, height: 0.05 * escala, depth: 1.0 * escala, position: (hx + 0.5 * escala) + ' ' + (2.55 * escala) + ' ' + ((i - 3) * 1.0 * escala), rotation: '0 0 -14', color: i % 2 ? '#F2F2EA' : '#3F8F52' }, alm);
@@ -2289,7 +2365,7 @@
             crear('a-box', { width: 0.55 * escala, height: 0.45 * escala, depth: 0.8 * escala, position: (hx + c[0] * escala) + ' ' + (0.23 * escala) + ' ' + (c[1] * escala), color: '#8C6A46' }, alm);
             var carga = crear('a-box', { width: 0.5 * escala, height: 0.12 * escala, depth: 0.74 * escala, position: (hx + c[0] * escala) + ' ' + (0.5 * escala) + ' ' + (c[1] * escala), color: c[2] }, alm);
             hacerInteractivo(carga, function () {
-              sonidoBarrio('mordisco');
+              sonidoBarrio('mordisco', posDe(carga));
               var fruta = crearFruta(c[4], (hx + c[0] * escala) + ' ' + (0.62 * escala) + ' ' + (c[1] * escala), alm);
               fruta.setAttribute('animation__sube', 'property: position; to: ' + (hx + c[0] * escala) + ' ' + (1.5 * escala) + ' ' + (c[1] * escala) + '; dur: 800; easing: easeOutQuad');
               fruta.setAttribute('animation__achica', 'property: scale; from: 1.6 1.6 1.6; to: 0.01 0.01 0.01; dur: 800; delay: 300; easing: easeInQuad');
@@ -2359,7 +2435,7 @@
           var bolsaPapas = null;
           function sacarPapas() {
             if (bolsaPapas) return;   // ya hay una bolsa a la vista
-            sonidoBarrio('cosecha'); setTimeout(function () { sonidoBarrio('crujiente'); }, 350);
+            var pc = posDe(mesadaCarro); sonidoBarrio('cosecha', pc); setTimeout(function () { sonidoBarrio('crujiente', pc); }, 350);
             bolsaPapas = crear('a-entity', { position: (0.55 * escala) + ' ' + (1.56 * escala) + ' ' + (0.2 * escala), rotation: '0 0 -8' }, carro);
             crear('a-box', { width: 0.3 * escala, height: 0.42 * escala, depth: 0.13 * escala, position: '0 ' + (0.21 * escala) + ' 0', color: '#C8553D' }, bolsaPapas);   // bolsa roja
             for (var q = 0; q < 7; q++) {   // papas asomando por arriba
@@ -2896,6 +2972,7 @@
         }
         this.resolverColisiones();
         this.actualizarZona();
+        actualizarAmbiente(this.camara.object3D.position.x);
         this.actualizarNiebla(Math.min(dt || 16, 100));
         if (this.vida) this.vida(Math.min(dt || 16, 100));   // vehiculos
         this.contador++;
