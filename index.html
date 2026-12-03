@@ -53,6 +53,13 @@
                background: rgba(255,255,255,0.96); color: #1b1b1b; padding: 10px 16px 11px; border-radius: 14px; font: 15px/1.38 system-ui, sans-serif; box-shadow: 0 4px 18px rgba(0,0,0,0.35); cursor: pointer; }
     #dialogo b { display: block; font-size: 12px; letter-spacing: 0.03em; color: #0B6A80; margin-bottom: 2px; }
     @media (max-width: 520px) { #contador-recoleccion .txt-largo { display: none; } }
+    /* Telefono vertical (3-dic, aviso de Jose: el minimapa y su cuadro quedaban muy grandes): contador mas chico y minimapa pegado debajo; el tamano del minimapa lo fija ajustarMini() segun la pantalla.
+       El cartel de objetivo se corre a la izquierda y se acota para no taparse con el minimapa. */
+    @media (max-width: 520px) {
+      #contador-recoleccion { right: 8px !important; top: 8px !important; font-size: 11px !important; padding: 3px 8px !important; border-radius: 5px !important; }
+      #minimapa { right: 8px !important; top: 34px !important; border-radius: 6px !important; }
+      #objetivo { left: 8px !important; transform: none !important; top: 42px !important; max-width: calc(100vw - 190px) !important; font-size: 12px !important; text-align: left !important; padding: 4px 8px !important; }
+    }
     @media (max-height: 480px) { #joy { width: 104px; height: 104px; bottom: 58px; } .ctl-btn { width: 54px; height: 48px; font-size: 38px; } }
   </style>
 
@@ -222,6 +229,7 @@
       else if (nombre === 'cosecha') { nTono(c, t, 660, 660, 0.16, 'triangle', 0.3); nTono(c, t + 0.12, 880, 880, 0.22, 'triangle', 0.3); }
       else if (nombre === 'patada') { nTono(c, t, 170, 50, 0.13, 'sine', 0.7); nRuido(c, t, 0.05, 0.3, 250); }
       else if (nombre === 'rebote') { nTono(c, t, 230, 90, 0.08, 'sine', 0.3); }
+      else if (nombre === 'bocina') { [0, 0.34].forEach(function (k) { nTono(c, t + k, 420, 410, 0.26, 'square', 0.22, 1700); nTono(c, t + k, 530, 520, 0.26, 'square', 0.18, 1700); }); }
       else if (nombre === 'gol') { [523, 659, 784, 1046].forEach(function (f, i) { nTono(c, t + i * 0.12, f, f, 0.2, 'triangle', 0.3); }); }
     }
     // ---------- Ambiente de avenida (posicional, en bucle) ----------
@@ -1271,7 +1279,26 @@
         var CASAS_FOTO = [[90.6, 214.9, 12.5, 10.7, 130.9], [118.4, 227.7, 14.4, 8.9, 137.3], [205.6, 157.4, 11.6, 10.4, 60.2], [108.5, 280.1, 13.7, 8.2, 132.9], [150.3, 275.5, 14.6, 7.5, 173.1], [235.9, 143.0, 11.9, 8.9, 128.0], [120.7, 189.3, 14.1, 7.3, 149.1], [128.4, 216.3, 12.3, 8.0, -34.1], [144.3, 197.8, 11.9, 8.2, 142.9], [188.7, 252.6, 12.8, 7.4, 144.6], [197.8, 145.5, 12.0, 7.5, 34.7], [63.7, 186.6, 12.0, 7.3, 127.2], [101.4, 195.8, 9.7, 9.0, -15.2], [310.0, 301.7, 15.8, 5.4, 124.6], [40.8, 228.9, 12.0, 7.0, 98.4], [73.3, 222.6, 10.5, 7.8, 64.5], [89.4, 193.0, 10.4, 7.8, 117.9], [53.8, 233.4, 10.2, 7.9, 123.2], [245.2, 132.6, 10.8, 7.2, 48.1], [231.7, 172.1, 11.2, 7.0, 34.5], [99.5, 158.9, 12.1, 5.7, 105.2], [110.3, 163.7, 8.4, 8.0, -173.9], [160.1, 239.4, 8.1, 7.6, 33.2], [239.8, 154.4, 8.2, 7.5, 105.1], [102.4, 228.3, 11.2, 5.5, 22.3], [87.0, 154.9, 6.5, 9.4, -42.2], [92.4, 150.0, 6.5, 9.4, -42.2], [195.3, 241.5, 10.4, 5.9, 65.6], [113.2, 208.2, 7.1, 8.5, 74.6], [150.1, 234.3, 8.4, 7.1, 75.9], [268.3, 287.4, 6.0, 9.8, -174.0], [75.3, 179.7, 8.6, 6.8, -169.0], [105.2, 269.3, 7.8, 7.4, 110.9], [203.4, 228.4, 5.7, 9.8, 151.0], [197.9, 231.5, 5.7, 9.8, 151.0], [285.4, 241.4, 10.8, 5.1, 67.8], [213.2, 170.3, 5.7, 9.7, 104.1], [100.1, 256.9, 6.6, 8.2, 86.8], [91.1, 257.4, 6.6, 8.2, 86.8], [91.5, 264.7, 6.6, 8.2, 86.8], [91.9, 272.0, 6.6, 8.2, 86.8], [92.3, 279.3, 6.6, 8.2, 86.8], [114.3, 245.9, 8.4, 6.3, 6.2], [113.5, 252.9, 8.4, 6.3, 6.2], [123.6, 246.9, 8.4, 6.3, 6.2], [122.8, 253.9, 8.4, 6.3, 6.2], [251.1, 206.9, 11.2, 4.7, 31.7], [80.1, 248.9, 5.8, 9.0, 163.2], [73.9, 250.8, 5.8, 9.0, 163.2], [67.8, 252.7, 5.8, 9.0, 163.2], [68.6, 242.1, 6.8, 7.6, 156.0], [65.1, 234.4, 6.8, 7.6, 156.0], [61.7, 245.1, 6.8, 7.6, 156.0], [54.8, 248.2, 6.8, 7.6, 156.0], [221.6, 298.9, 6.5, 7.8, 178.7], [214.3, 299.0, 6.5, 7.8, 178.7], [214.1, 290.3, 6.5, 7.8, 178.7], [207.0, 299.2, 6.5, 7.8, 178.7], [206.9, 290.5, 6.5, 7.8, 178.7], [183.4, 213.2, 6.1, 8.3, 30.7], [119.2, 263.3, 7.1, 7.0, 44.2], [124.9, 268.9, 7.1, 7.0, 44.2], [119.5, 274.5, 7.1, 7.0, 44.2], [130.6, 274.4, 7.1, 7.0, 44.2], [125.2, 280.0, 7.1, 7.0, 44.2], [136.3, 279.9, 7.1, 7.0, 44.2], [130.8, 285.5, 7.1, 7.0, 44.2], [164.8, 283.8, 6.8, 7.3, -146.8], [169.3, 277.0, 6.8, 7.3, -146.8], [173.7, 270.3, 6.8, 7.3, -146.8], [178.1, 263.5, 6.8, 7.3, -146.8], [163.0, 272.9, 6.8, 7.3, -146.8], [167.4, 266.1, 6.8, 7.3, -146.8], [171.8, 259.4, 6.8, 7.3, -146.8], [161.1, 262.0, 6.8, 7.3, -146.8], [165.5, 255.2, 6.8, 7.3, -146.8], [150.3, 264.7, 6.8, 7.3, -146.8], [154.8, 257.9, 6.8, 7.3, -146.8], [159.2, 251.1, 6.8, 7.3, -146.8], [139.6, 267.4, 6.8, 7.3, -146.8], [144.0, 260.6, 6.8, 7.3, -146.8], [148.5, 253.8, 6.8, 7.3, -146.8], [152.9, 247.0, 6.8, 7.3, -146.8], [133.3, 263.2, 6.8, 7.3, -146.8], [137.7, 256.5, 6.8, 7.3, -146.8], [142.2, 249.7, 6.8, 7.3, -146.8], [135.9, 245.6, 6.8, 7.3, -146.8], [140.3, 238.8, 6.8, 7.3, -146.8], [146.1, 287.6, 7.8, 6.0, 103.8], [137.5, 294.4, 7.8, 6.0, 103.8], [129.0, 301.2, 7.8, 6.0, 103.8], [66.5, 263.8, 6.4, 7.3, 47.3], [77.3, 263.5, 6.4, 7.3, 47.3], [71.3, 269.0, 6.4, 7.3, 47.3], [82.1, 268.8, 6.4, 7.3, 47.3], [76.2, 274.3, 6.4, 7.3, 47.3], [81.0, 279.5, 6.4, 7.3, 47.3], [90.7, 290.0, 6.4, 7.3, 47.3], [201.0, 282.0, 7.5, 6.2, -171.9], [261.9, 177.6, 8.9, 4.9, 32.0], [208.8, 237.8, 6.6, 6.6, 26.7], [215.4, 241.1, 6.6, 6.6, 26.7], [222.0, 244.4, 6.6, 6.6, 26.7], [228.6, 247.7, 6.6, 6.6, 26.7], [84.1, 167.7, 8.1, 5.2, 135.6], [80.1, 163.6, 8.1, 5.2, 135.6], [73.6, 169.9, 8.1, 5.2, 135.6], [108.7, 237.4, 8.1, 5.2, 167.6], [101.2, 245.0, 8.1, 5.2, 167.6], [100.0, 239.4, 8.1, 5.2, 167.6], [34.9, 238.5, 7.8, 5.3, 37.2], [341.5, 259.5, 6.8, 6.1, 123.1], [318.8, 244.6, 6.8, 6.1, 123.1], [337.4, 265.8, 6.8, 6.1, 123.1], [314.7, 251.0, 6.8, 6.1, 123.1], [333.2, 272.2, 6.8, 6.1, 123.1], [310.5, 257.3, 6.8, 6.1, 123.1], [329.1, 278.5, 6.8, 6.1, 123.1], [324.9, 284.9, 6.8, 6.1, 123.1], [320.8, 291.2, 6.8, 6.1, 123.1], [298.1, 276.4, 6.8, 6.1, 123.1], [304.2, 316.6, 6.8, 6.1, 123.1], [300.1, 323.0, 6.8, 6.1, 123.1], [295.9, 329.3, 6.8, 6.1, 123.1], [291.8, 335.7, 6.8, 6.1, 123.1], [287.6, 342.0, 6.8, 6.1, 123.1], [264.2, 267.5, 8.2, 5.0, 38.7], [253.0, 174.5, 7.7, 5.4, 142.4], [172.3, 215.0, 7.5, 5.4, 131.6], [166.7, 221.2, 7.5, 5.4, 131.6], [181.5, 225.7, 5.9, 6.7, 59.5], [175.0, 229.5, 5.9, 6.7, 59.5], [184.8, 231.4, 5.9, 6.7, 59.5], [178.4, 235.2, 5.9, 6.7, 59.5], [105.1, 300.9, 6.6, 6.0, -8.4], [106.1, 307.5, 6.6, 6.0, -8.4], [112.4, 299.8, 6.6, 6.0, -8.4], [113.4, 306.4, 6.6, 6.0, -8.4], [119.6, 298.7, 6.6, 6.0, -8.4], [120.6, 305.3, 6.6, 6.0, -8.4], [158.8, 206.6, 8.8, 4.4, 117.6], [199.6, 131.0, 6.7, 5.7, 169.2], [192.3, 132.4, 6.7, 5.7, 169.2], [68.3, 194.9, 6.2, 6.1, 102.4], [66.8, 201.7, 6.2, 6.1, 102.4], [60.2, 200.3, 6.2, 6.1, 102.4], [65.3, 208.5, 6.2, 6.1, 102.4], [58.7, 207.0, 6.2, 6.1, 102.4], [52.1, 205.6, 6.2, 6.1, 102.4], [63.8, 215.3, 6.2, 6.1, 102.4], [57.2, 213.8, 6.2, 6.1, 102.4], [50.6, 212.3, 6.2, 6.1, 102.4], [256.3, 182.7, 7.5, 5.1, 68.2], [251.9, 140.8, 8.4, 4.5, 33.8], [239.3, 181.9, 6.4, 5.9, 108.2], [151.8, 132.8, 9.3, 4.0, 97.3], [215.0, 274.7, 6.9, 5.3, 172.0], [115.4, 173.5, 7.2, 4.6, 177.4], [152.6, 213.0, 6.1, 5.5, -148.4], [127.0, 235.6, 5.9, 5.6, -20.2], [133.1, 233.3, 5.9, 5.6, -20.2], [61.0, 256.0, 6.3, 5.2, 52.4], [56.4, 259.5, 6.3, 5.2, 52.4], [54.6, 198.6, 7.3, 4.5, 104.5], [84.9, 224.3, 6.0, 5.4, 95.4], [109.3, 182.1, 6.0, 5.4, 13.5], [116.9, 285.4, 6.2, 5.2, 103.5], [223.8, 169.0, 9.3, 3.4, 127.8], [157.8, 290.7, 7.0, 4.5, 32.5], [164.4, 199.7, 6.7, 4.6, 47.1], [75.6, 200.6, 6.6, 4.7, 135.5], [220.3, 147.9, 6.5, 4.7, 22.5], [256.1, 219.0, 7.3, 3.7, 126.5], [83.8, 240.6, 6.9, 3.4, 35.3], [195.4, 165.8, 5.3, 4.4, 32.0], [171.8, 249.6, 5.6, 3.9, 165.0], [137.7, 185.4, 5.4, 4.0, -48.2], [281.0, 277.0, 4.9, 4.4, 71.0], [223.4, 178.2, 4.8, 4.1, 82.2], [242.3, 199.4, 4.9, 4.0, 154.9], [80.4, 325.1, 5.9, 3.3, 121.7], [325.9, 200.4, 5.0, 3.8, 12.1], [89.0, 247.4, 4.9, 3.7, 106.7], [313.1, 317.2, 4.4, 4.1, 38.1], [257.0, 199.2, 4.8, 3.4, 46.2], [165.4, 209.7, 4.5, 3.6, 136.7], [223.3, 267.0, 4.9, 3.0, 35.7], [109.2, 219.5, 4.2, 3.1, 13.5], [104.9, 204.2, 4.4, 2.8, 111.5], [265.0, 129.3, 3.9, 3.2, 123.0]];
         if (params.get('casasfoto') !== 'no') {
           var mLon3 = 1 / (RAD * RADIO_TIERRA * cosLat), mLat3 = 1 / (RAD * RADIO_TIERRA);
+          // Una casa leida de la foto que PISA la multicancha (con 1,5 m de holgura) se descarta en vez de empujarla contra su esquina: era una lectura dudosa
+          // (casi seguro la propia estructura de la cancha) y quedaba como una casa larga y girada pegada a la reja, en la esquina de Rancagua (aviso de Jose, 3-dic).
+          // Solo afectaba a la casa 285,4 / 241,4 m. ?casasfoto=cancha la deja como estaba.
+          var mcF = VOLUMENES.multicancha, descartadasCancha = 0;
+          function rectEsq(x, z, ang, l, w) {
+            var a = ang * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+            return [[-l / 2, -w / 2], [l / 2, -w / 2], [l / 2, w / 2], [-l / 2, w / 2]].map(function (q) { return [x + q[0] * ca - q[1] * sa, z + q[0] * sa + q[1] * ca]; });
+          }
+          function solapaRect(p, q) {   // teorema de ejes separadores entre dos rectangulos
+            var ejes = [];
+            [p, q].forEach(function (r) { for (var i = 0; i < 2; i++) { var e = [r[i + 1][0] - r[i][0], r[i + 1][1] - r[i][1]], m = Math.hypot(e[0], e[1]); ejes.push([-e[1] / m, e[0] / m]); } });
+            for (var k = 0; k < ejes.length; k++) {
+              var a1 = p.map(function (v) { return v[0] * ejes[k][0] + v[1] * ejes[k][1]; }), b1 = q.map(function (v) { return v[0] * ejes[k][0] + v[1] * ejes[k][1]; });
+              if (Math.max.apply(null, a1) < Math.min.apply(null, b1) || Math.max.apply(null, b1) < Math.min.apply(null, a1)) return false;
+            }
+            return true;
+          }
+          var rectCancha = mcF ? rectEsq(mcF.cx, mcF.cz, mcF.ang, mcF.largo + 3, mcF.ancho + 3) : null;
           CASAS_FOTO.forEach(function (c) {
+            if (rectCancha && params.get('casasfoto') !== 'cancha' && solapaRect(rectEsq(c[0], c[1], c[4], c[2], c[3]), rectCancha)) { descartadasCancha++; return; }
             var a = c[4] * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), hw = c[2] / 2, hd = c[3] / 2;
             var esq = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(function (q) { var x = c[0] + q[0] * ca - q[1] * sa, z = c[1] + q[0] * sa + q[1] * ca; return [origen.lon + x * mLon3, origen.lat - z * mLat3]; });
             edifExtra.push({ tipo: 'relleno', nombre: '', alto: 3.1, real: false, pts: esq });
@@ -2761,11 +2788,13 @@
             var c = colectivos[i];
             if (c.parado) { vPos.set(c.x, 0, c.z); vQuat.setFromAxisAngle(EJE_Y, c.rot); }
             else {
-              c.s += c.dir * c.vel * dt / 1000;
+              frenoVehiculo(c, dt);
+              c.s += c.dir * c.vel * c.freno * dt / 1000;
               if (c.s > c.ruta.largo) { c.s = c.ruta.largo; c.dir = -1; } else if (c.s < 0) { c.s = 0; c.dir = 1; }
               var pr = enRuta(c.ruta, c.s), lado = 2.2 * escala * c.dir;   // por la derecha de su sentido de marcha
               vPos.set(pr.x + (-pr.dz) * lado * Math.sign(c.dir), 0, pr.z + pr.dx * lado * Math.sign(c.dir));
-              vQuat.setFromAxisAngle(EJE_Y, -Math.atan2(pr.dz * c.dir, pr.dx * c.dir));
+              c.yw = -Math.atan2(pr.dz * c.dir, pr.dx * c.dir); c.px = vPos.x; c.pz = vPos.z;
+              vQuat.setFromAxisAngle(EJE_Y, c.yw);
             }
             dibujarColectivo(i, c);
           }
@@ -2789,11 +2818,201 @@
         var busEstado = { s: rutaBus ? rutaBus.largo * 0.3 : 0, dir: 1, vel: 7 * escala };
         function actualizarBus(dt) {
           if (!bus || !rutaBus) return;
-          busEstado.s += busEstado.dir * busEstado.vel * dt / 1000;
+          frenoVehiculo(busEstado, dt);
+          busEstado.s += busEstado.dir * busEstado.vel * busEstado.freno * dt / 1000;
           if (busEstado.s > rutaBus.largo) { busEstado.s = rutaBus.largo; busEstado.dir = -1; } else if (busEstado.s < 0) { busEstado.s = 0; busEstado.dir = 1; }
           var pr = enRuta(rutaBus, busEstado.s), lado = 2.6 * escala * busEstado.dir;
           bus.object3D.position.set(pr.x + (-pr.dz) * lado * Math.sign(busEstado.dir), 0, pr.z + pr.dx * lado * Math.sign(busEstado.dir));
           bus.object3D.rotation.y = -Math.atan2(pr.dz * busEstado.dir, pr.dx * busEstado.dir);
+          busEstado.yw = bus.object3D.rotation.y; busEstado.px = bus.object3D.position.x; busEstado.pz = bus.object3D.position.z;
+        }
+
+        // --- COLISION CON LOS VEHICULOS QUE CIRCULAN (aviso de Jose, 3-dic: "se atraviesan o te atraviesan") ---
+        // Decision mia, no confirmada: el vehiculo FRENA si la persona esta en su carril unos metros mas adelante y toca la bocina si queda muy cerca; si aun asi
+        // hay contacto (de costado, o una persona corriendo hacia el), el visitante es empujado fuera de la carroceria (rectangulo orientado, como los volumenes
+        // de las casas) y suena la bocina. No cuenta durante el viaje en colectivo ni dentro de las salas. ?colisionautos=no lo desactiva.
+        // Metros reales (media longitud x media anchura): colectivo 2,2 x 0,9; bus 5 x 1,25; auto de la maqueta 5: 2,1 x 0,95.
+        var COLISION_AUTOS = !/[?&]colisionautos=no/.test(location.search);
+        function frenoVehiculo(v, dt) {   // acerca el freno (1 = marcha normal, 0 = detenido) a lo pedido este cuadro por la persona delante; frena en ~0,35 s y arranca en ~0,9 s
+          if (v.freno === undefined) v.freno = 1;
+          var obj = v.frenoObj === 0 ? 0 : 1;
+          v.freno += (obj - v.freno) * Math.min(1, dt / (obj < v.freno ? 350 : 900)); if (Math.abs(v.freno - obj) < 0.01) v.freno = obj;
+          v.frenoObj = 1;
+        }
+        var nBocinas = 0, nChoques = 0;
+        function tratoConVehiculo(v, hx, hz, p, E) {
+          if (v.px === undefined) return;
+          var fx = Math.cos(v.yw), fz = -Math.sin(v.yw), gx = Math.sin(v.yw), gz = Math.cos(v.yw);
+          var dx = p.x - v.px, dz = p.z - v.pz;
+          if (Math.abs(dx) > 14 * E || Math.abs(dz) > 14 * E) return;
+          var lx = dx * fx + dz * fz, lz = dx * gx + dz * gz, ex = hx * E + 0.45 * E, ez = hz * E + 0.45 * E;
+          var ahora = performance.now(), bocina = false;
+          if (Math.abs(lz) < ez + 0.6 * E && lx > 0 && lx < ex + 6 * E) {   // delante, en su carril: frena
+            v.frenoObj = 0; if (lx < ex + 2.5 * E) bocina = true;
+          }
+          if (Math.abs(lx) < ex && Math.abs(lz) < ez) {   // contacto: se empuja a la cara mas cercana
+            var pen1 = ex - Math.abs(lx), pen2 = ez - Math.abs(lz);
+            if (pen1 < pen2) lx = (lx < 0 ? -1 : 1) * ex; else lz = (lz < 0 ? -1 : 1) * ez;
+            p.x = v.px + lx * fx + lz * gx; p.z = v.pz + lx * fz + lz * gz;
+            bocina = true; nChoques++;
+          }
+          if (bocina && ahora - (v.ultBocina || -1e9) > 4000) { v.ultBocina = ahora; nBocinas++; sonidoBarrio('bocina', { x: v.px, y: 1.1 * E, z: v.pz }); }
+        }
+        this.chocarVehiculos = function () {
+          if (!COLISION_AUTOS) return;
+          var p = this.camara.object3D.position; if (p.x > 200) return;
+          var E = escala;
+          for (var i = 0; i < colectivos.length; i++) { var c = colectivos[i]; if (!c.parado) tratoConVehiculo(c, 2.2, 0.9, p, E); }
+          if (bus) tratoConVehiculo(busEstado, 5, 1.25, p, E);
+          if (autoRadio) tratoConVehiculo(autoRadio, 2.1, 0.95, p, E);
+        };
+        window.NM_AUTOS = { colisiones: function () { return { bocinas: nBocinas, choques: nChoques }; } };
+
+        // --- EL AUTO DE LA MAQUETA 5 (pedido de Jose, 3-dic): un auto con aleron que recorre TODAS las calles y lleva la radio encendida ---
+        // El audio (activos/maqueta5-auto.mp3) son los primeros 30 s de "maqueta 5" (mezcla a mono, volumen normalizado, 0,25 s de entrada y 2,5 s de salida para que
+        // el bucle no tenga corte). Suena desde el auto (posicional: se oye mas fuerte cuanto mas cerca, referencia 8 m reales) y se silencia dentro de las salas.
+        // Recorrido: las calles de los datos se unen en un grafo (cruces, empalmes a menos de 12 m) y un recorrido codicioso (prefiere seguir derecho por
+        // aristas aun no recorridas) las cubre todas y vuelve al punto de partida; despues repite. ?autoradio=no lo quita; ?autoradio=0.5 baja el volumen (0 a 2).
+        var autoRadio = null;
+        (function () {
+          var qAR = new URLSearchParams(location.search).get('autoradio');
+          if (qAR === 'no') return;
+          var VOL_AR = qAR === null ? 1 : Math.max(0, Math.min(2, parseFloat(qAR) || 0));
+          var E = escala, TOL = 12 * E, SNAP = 0.7 * E;
+          var C = datos.calles.map(function (c) { return c.pts.map(function (q) { var v = aEscena(q[0], q[1]); return [v.x, v.y]; }); });
+          function inter(a, b, c, d) {
+            var rx = b[0] - a[0], rz = b[1] - a[1], sx = d[0] - c[0], sz = d[1] - c[1], den = rx * sz - rz * sx; if (Math.abs(den) < 1e-12) return null;
+            var t = ((c[0] - a[0]) * sz - (c[1] - a[1]) * sx) / den, u = ((c[0] - a[0]) * rz - (c[1] - a[1]) * rx) / den;
+            return (t >= -1e-9 && t <= 1 + 1e-9 && u >= -1e-9 && u <= 1 + 1e-9) ? [t, u] : null;
+          }
+          function proy(p, a, b) {
+            var sx = b[0] - a[0], sz = b[1] - a[1], l2 = sx * sx + sz * sz, t = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * sx + (p[1] - a[1]) * sz) / l2)) : 0;
+            var qx = a[0] + t * sx, qz = a[1] + t * sz; return { t: t, x: qx, z: qz, d: Math.hypot(p[0] - qx, p[1] - qz) };
+          }
+          var ins = {}, ext = C.map(function () { return { ini: null, fin: null }; });
+          function agregar(ci, si, t, x, z) { (ins[ci + '_' + si] = ins[ci + '_' + si] || []).push([t, x, z]); }
+          var ci, cj, si, sj;
+          for (ci = 0; ci < C.length; ci++) for (cj = ci + 1; cj < C.length; cj++)
+            for (si = 0; si < C[ci].length - 1; si++) for (sj = 0; sj < C[cj].length - 1; sj++) {
+              var r = inter(C[ci][si], C[ci][si + 1], C[cj][sj], C[cj][sj + 1]); if (!r) continue;
+              var a = C[ci][si], b = C[ci][si + 1], x = a[0] + r[0] * (b[0] - a[0]), z = a[1] + r[0] * (b[1] - a[1]);
+              agregar(ci, si, r[0], x, z); agregar(cj, sj, r[1], x, z);
+            }
+          for (ci = 0; ci < C.length; ci++) [['ini', 0], ['fin', C[ci].length - 1]].forEach(function (lg) {   // extremo cerca de otra calle: empalme
+            var p = C[ci][lg[1]], mejor = null;
+            for (var k = 0; k < C.length; k++) { if (k === ci) continue; for (var m = 0; m < C[k].length - 1; m++) { var pr = proy(p, C[k][m], C[k][m + 1]); if (pr.d < TOL && (!mejor || pr.d < mejor.d)) mejor = { d: pr.d, k: k, m: m, t: pr.t, x: pr.x, z: pr.z }; } }
+            if (!mejor) return;
+            if (mejor.d > 0.05 * E) ext[ci][lg[0]] = [mejor.x, mejor.z];
+            agregar(mejor.k, mejor.m, mejor.t, mejor.x, mejor.z);
+          });
+          var nodos = [], aristas = {}, ady = [];
+          function nid(p) { for (var i = 0; i < nodos.length; i++) if (Math.hypot(nodos[i][0] - p[0], nodos[i][1] - p[1]) < SNAP) return i; nodos.push([p[0], p[1]]); ady.push([]); return nodos.length - 1; }
+          for (ci = 0; ci < C.length; ci++) {
+            var pts = []; if (ext[ci].ini) pts.push(ext[ci].ini);
+            for (si = 0; si < C[ci].length - 1; si++) { pts.push(C[ci][si]); (ins[ci + '_' + si] || []).sort(function (u, v) { return u[0] - v[0]; }).forEach(function (q) { pts.push([q[1], q[2]]); }); }
+            pts.push(C[ci][C[ci].length - 1]); if (ext[ci].fin) pts.push(ext[ci].fin);
+            var ids = pts.map(nid);
+            for (var q = 1; q < ids.length; q++) {
+              var A = ids[q - 1], B = ids[q]; if (A === B) continue;
+              var key = Math.min(A, B) + '_' + Math.max(A, B); if (aristas[key]) continue;
+              var ar = { a: A, b: B, n: 0 }; aristas[key] = ar; ady[A].push(ar); ady[B].push(ar);
+            }
+          }
+          var listaAr = Object.keys(aristas).map(function (k) { return aristas[k]; });
+          function otro(ar, n) { return ar.a === n ? ar.b : ar.a; }
+          function caminoHasta(desde, meta) {   // BFS: nodos desde 'desde' (excluido) hasta el mas cercano que cumpla meta
+            var prev = {}; prev[desde] = -1; var cola = [desde];
+            for (var qi = 0; qi < cola.length; qi++) {
+              var u = cola[qi]; if (u !== desde && meta(u)) { var cam = [], w = u; while (w !== desde) { cam.unshift(w); w = prev[w]; } return cam; }
+              ady[u].forEach(function (ar) { var v = otro(ar, u); if (prev[v] === undefined) { prev[v] = u; cola.push(v); } });
+            }
+            return null;
+          }
+          // punto de partida: el nodo mas cercano al principio de la Avenida
+          var iAv = datos.calles.findIndex(function (c) { return c.nombre.indexOf('Avenida') === 0; }), inicio = nid(C[Math.max(0, iAv)][0]);
+          var camino = [inicio], cubiertas = 0, actual = inicio, previo = -1;
+          function pasar(a, b) { var ar = aristas[Math.min(a, b) + '_' + Math.max(a, b)]; if (ar.n === 0) cubiertas++; ar.n++; camino.push(b); previo = a; actual = b; }
+          for (var guarda = 0; guarda < 6000 && cubiertas < listaAr.length; guarda++) {
+            var libres = ady[actual].filter(function (ar) { return ar.n === 0; });
+            if (libres.length) {
+              var mejorAr = null, mejorGiro = Infinity;
+              libres.forEach(function (ar) {   // el que menos gira respecto de la direccion de llegada (sigue derecho si puede)
+                var v = otro(ar, actual), giro = 0;
+                if (previo >= 0) { var d1 = Math.atan2(nodos[actual][1] - nodos[previo][1], nodos[actual][0] - nodos[previo][0]), d2 = Math.atan2(nodos[v][1] - nodos[actual][1], nodos[v][0] - nodos[actual][0]); giro = Math.abs(((d2 - d1 + 3 * Math.PI) % (2 * Math.PI)) - Math.PI); }
+                if (giro < mejorGiro) { mejorGiro = giro; mejorAr = ar; }
+              });
+              pasar(actual, otro(mejorAr, actual));
+            } else {
+              var cam = caminoHasta(actual, function (u) { return ady[u].some(function (ar) { return ar.n === 0; }); }); if (!cam) break;
+              cam.forEach(function (v) { pasar(actual, v); });
+            }
+          }
+          var vuelta = caminoHasta(actual, function (u) { return u === inicio; }); if (vuelta) vuelta.forEach(function (v) { pasar(actual, v); });
+          var pts2 = camino.map(function (n) { return new THREE.Vector2(nodos[n][0], nodos[n][1]); }), acum = [0];
+          for (var i2 = 1; i2 < pts2.length; i2++) acum.push(acum[i2 - 1] + pts2[i2].distanceTo(pts2[i2 - 1]));
+          var largo = acum[acum.length - 1]; if (!(largo > 10 * E) || cubiertas < 1) return;
+
+          // carroceria: cajas con color por vertice fusionadas en UNA malla (1 llamada de dibujo, ~250 triangulos)
+          var P3 = [], N3 = [], K3 = [], cc = new THREE.Color();
+          function parte(g, color) {
+            g = g.toNonIndexed(); cc.set(color); var pa = g.attributes.position.array, na = g.attributes.normal.array;
+            for (var i = 0; i < pa.length; i++) { P3.push(pa[i]); N3.push(na[i]); } for (var j = 0; j < pa.length / 3; j++) K3.push(cc.r, cc.g, cc.b);
+          }
+          function cajaA(w, hh, d, x, y, z, color) { var g = new THREE.BoxGeometry(w * E, hh * E, d * E); g.translate(x * E, y * E, z * E); parte(g, color); }
+          cajaA(4.2, 0.6, 1.9, 0, 0.62, 0, '#2D6CC0');          // carroceria
+          cajaA(2.0, 0.6, 1.6, -0.3, 1.2, 0, '#1E2B36');        // cabina (vidrios oscuros)
+          cajaA(0.9, 0.04, 0.3, 1.2, 0.95, 0, '#F2F2F2'); cajaA(1.4, 0.04, 0.3, -0.3, 1.52, 0, '#F2F2F2');   // franja blanca (capot y techo)
+          cajaA(0.12, 0.45, 0.12, -1.95, 1.1, 0.7, '#111111'); cajaA(0.12, 0.45, 0.12, -1.95, 1.1, -0.7, '#111111');   // soportes del aleron
+          cajaA(0.55, 0.08, 2.0, -2.0, 1.36, 0, '#111111');     // aleron
+          [[1.35, 0.95], [1.35, -0.95], [-1.35, 0.95], [-1.35, -0.95]].forEach(function (w) {
+            var g = new THREE.CylinderGeometry(0.34 * E, 0.34 * E, 0.26 * E, 8); g.rotateX(Math.PI / 2); g.translate(w[0] * E, 0.34 * E, w[1] * E); parte(g, '#1A1A1A');
+          });
+          var geoA = new THREE.BufferGeometry();
+          geoA.setAttribute('position', new THREE.Float32BufferAttribute(P3, 3)); geoA.setAttribute('normal', new THREE.Float32BufferAttribute(N3, 3)); geoA.setAttribute('color', new THREE.Float32BufferAttribute(K3, 3));
+          var mallaA = new THREE.Mesh(geoA, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, flatShading: true }));
+          mallaA.name = 'auto-maqueta5'; el.object3D.add(mallaA);
+          // parte en el punto del recorrido mas cercano al gimnasio (origen), para que se lo encuentre pronto y no en la punta de la Avenida
+          var sIni = 0, dIni = Infinity;
+          for (var sm = 0; sm < largo; sm += 2 * E) { var ps = enRuta({ pts: pts2, acum: acum }, sm), dd = Math.hypot(ps.x, ps.z); if (dd < dIni) { dIni = dd; sIni = sm; } }
+          autoRadio = { ruta: { pts: pts2, acum: acum, largo: largo }, s: sIni, vel: 8 * E, yw: 0, px: 0, pz: 0, malla: mallaA, volBase: VOL_AR, objV: -1, estado: '', aristas: listaAr.length, cubiertas: cubiertas, nodos: nodos.length, vuelta: largo / E, inicioFijo: false };
+          window.NM_AUTO_RADIO = autoRadio;
+
+          // radio: se carga con el primer gesto (los navegadores no dejan sonar antes), como el ambiente de avenida
+          function iniciarRadio() {
+            if (autoRadio.estado || VOL_AR <= 0) return;
+            var c = ctxAudio(); if (!c || !c.createPanner) return;
+            autoRadio.estado = 'cargando';
+            fetch('activos/maqueta5-auto.mp3').then(function (rs) { if (!rs.ok) throw new Error('HTTP ' + rs.status); return rs.arrayBuffer(); })
+              .then(function (bf) { return new Promise(function (ok, no) { c.decodeAudioData(bf, ok, no); }); })
+              .then(function (buf) {
+                var src = c.createBufferSource(), g = c.createGain(), pn = c.createPanner();
+                src.buffer = buf; src.loop = true; g.gain.value = VOL_AR;
+                pn.panningModel = 'equalpower'; pn.distanceModel = 'inverse'; pn.refDistance = 8 * E; pn.rolloffFactor = 1;
+                src.connect(g); g.connect(pn); pn.connect(c.destination); src.start();
+                autoRadio.gain = g; autoRadio.panner = pn; autoRadio.estado = 'sonando';
+              })
+              .catch(function (err) { autoRadio.estado = 'error'; console.warn('Radio del auto no disponible:', err); });
+          }
+          ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
+            window.addEventListener(ev, function uno() { ['pointerdown', 'keydown', 'touchstart'].forEach(function (e2) { window.removeEventListener(e2, uno, true); }); iniciarRadio(); }, true);
+          });
+        })();
+        function actualizarAutoRadio(dt) {
+          var A = autoRadio; if (!A) return;
+          frenoVehiculo(A, dt);
+          A.s += A.vel * A.freno * dt / 1000; if (A.s >= A.ruta.largo) A.s -= A.ruta.largo;
+          var pr = enRuta(A.ruta, A.s), objetivo = -Math.atan2(pr.dz, pr.dx);
+          if (!A.inicioFijo) { A.yw = objetivo; A.inicioFijo = true; }
+          else { var dy = ((objetivo - A.yw + 3 * Math.PI) % (2 * Math.PI)) - Math.PI; A.yw += dy * Math.min(1, dt / 220); }   // gira suave en las esquinas
+          var hxA = Math.cos(A.yw), hzA = -Math.sin(A.yw), lado = 1.7 * escala;   // por la derecha de su sentido de marcha
+          A.px = pr.x - hzA * lado; A.pz = pr.z + hxA * lado;
+          A.malla.position.set(A.px, 0, A.pz); A.malla.rotation.y = A.yw;
+          if (A.estado === 'sonando' && ctxBarrio) {
+            var pn = A.panner, camX = document.querySelector('[camera]').object3D.position.x;
+            if (pn.positionX) { pn.positionX.value = A.px; pn.positionY.value = 1.0 * escala; pn.positionZ.value = A.pz; } else pn.setPosition(A.px, 1.0 * escala, A.pz);
+            ponerOyente(ctxBarrio);
+            var objV = camX > 200 ? 0 : 1; if (objV !== A.objV) { A.objV = objV; A.gain.gain.setTargetAtTime(objV * A.volBase, ctxBarrio.currentTime, 0.35); }
+          }
         }
 
         // --- perritos que caminan por el barrio (8): cada uno vaga cerca de "su" punto del mapa ---
@@ -3482,7 +3701,7 @@
 
         this.vida = function (dt) {
           var t = performance.now();
-          actualizarColectivos(dt); actualizarBus(dt); actualizarPerros(dt, t); actualizarPersonas(dt);
+          actualizarColectivos(dt); actualizarBus(dt); actualizarAutoRadio(dt); actualizarPerros(dt, t); actualizarPersonas(dt);
         };
         this.vida(16);   // primer cuadro
 
@@ -3784,14 +4003,14 @@
           minX -= margenMini; maxX += margenMini; minY -= margenMini; maxY += margenMini;
           // La caja toma la FORMA del territorio (3-dic, aviso de Jose: la caja crecia pero el dibujo quedaba chico, con franja vacia): el lado largo mide
           // 240 px CSS (150 en pantallas bajas, como un telefono horizontal) y el corto se ajusta; el bitmap usa la densidad de pixeles del aparato (hasta x2).
-          var W = 210, H = 210, dprMini = 1, escalaMini = 1;
+          var W = 210, H = 210, dprMini = 1, escalaMini = 1, fMini = 1;
           function ajustarMini() {
-            var largo = innerHeight < 480 ? 150 : 240, asp = (maxX - minX) / (maxY - minY);
+            var largo = Math.max(110, Math.min(240, Math.round(Math.min(innerWidth, innerHeight) * 0.36))), asp = (maxX - minX) / (maxY - minY);
             W = asp >= 1 ? largo : Math.round(largo * asp); H = asp >= 1 ? Math.round(largo / asp) : largo;
             dprMini = Math.min(2, window.devicePixelRatio || 1);
             canvasMini.width = Math.round(W * dprMini); canvasMini.height = Math.round(H * dprMini);
             canvasMini.style.width = W + 'px'; canvasMini.style.height = H + 'px';
-            escalaMini = Math.min(W / (maxX - minX), H / (maxY - minY));
+            escalaMini = Math.min(W / (maxX - minX), H / (maxY - minY)); fMini = Math.max(0.75, largo / 240);   // trazos y puntos se achican con la caja
           }
           ajustarMini();
           window.addEventListener('resize', function () { ajustarMini(); if (self0.dibujarMinimapa) self0.dibujarMinimapa(); });
@@ -3803,13 +4022,13 @@
             ctxMini.beginPath();
             terrMini.forEach(function (p, i) { var q = proyMini(p.x, p.y); if (i === 0) ctxMini.moveTo(q.x, q.y); else ctxMini.lineTo(q.x, q.y); });
             ctxMini.closePath();
-            ctxMini.fillStyle = '#C2D9BC'; ctxMini.fill();
+            ctxMini.fillStyle = 'rgba(194,217,188,0.72)'; ctxMini.fill();
             extMini.forEach(function (r) {
               ctxMini.beginPath();
               r.forEach(function (p, i) { var q = proyMini(p.x, p.y); if (i === 0) ctxMini.moveTo(q.x, q.y); else ctxMini.lineTo(q.x, q.y); });
               ctxMini.closePath(); ctxMini.fill();
             });
-            ctxMini.strokeStyle = '#9C9C94'; ctxMini.lineWidth = 2;
+            ctxMini.strokeStyle = '#8E8E86'; ctxMini.lineWidth = 2 * fMini;
             callesMini.forEach(function (c) {
               ctxMini.beginPath();
               c.forEach(function (p, i) { var q = proyMini(p.x, p.y); if (i === 0) ctxMini.moveTo(q.x, q.y); else ctxMini.lineTo(q.x, q.y); });
@@ -3818,7 +4037,7 @@
             puntosMini.forEach(function (p) {
               var q = proyMini(p.x, p.y);
               ctxMini.beginPath(); ctxMini.fillStyle = p.audio ? '#3B8FA8' : '#E8743B';
-              ctxMini.arc(q.x, q.y, 4, 0, Math.PI * 2); ctxMini.fill();
+              ctxMini.arc(q.x, q.y, 4 * fMini, 0, Math.PI * 2); ctxMini.fill();
             });
             var cam = document.querySelector('[camera]');
             if (cam) {
@@ -3828,7 +4047,7 @@
               ctxMini.save();
               ctxMini.translate(q.x, q.y); ctxMini.rotate(-yaw);
               ctxMini.fillStyle = '#C8553D';
-              ctxMini.beginPath(); ctxMini.moveTo(0, -9); ctxMini.lineTo(6.5, 8); ctxMini.lineTo(-6.5, 8); ctxMini.closePath();
+              ctxMini.beginPath(); ctxMini.moveTo(0, -9 * fMini); ctxMini.lineTo(6.5 * fMini, 8 * fMini); ctxMini.lineTo(-6.5 * fMini, 8 * fMini); ctxMini.closePath();
               ctxMini.fill();
               ctxMini.restore();
             }
@@ -4089,7 +4308,7 @@
             camT.object3D.position.z += (fz * AVANCE.y + fx * AVANCE.x) * velT;
           }
         }
-        if (!enViajeC) this.resolverColisiones();
+        if (!enViajeC) { this.resolverColisiones(); if (this.chocarVehiculos) this.chocarVehiculos(); }
         this.actualizarZona();
         actualizarAmbiente(this.camara.object3D.position.x);
         this.actualizarNiebla(Math.min(dt || 16, 100));
@@ -4123,7 +4342,7 @@
        derecha), para no toparse ni con ese contador ni con el boton del documental
        (que esta abajo a la derecha). -->
   <canvas id="minimapa" width="210" height="210"
-    style="position:fixed; right:12px; top:56px; z-index:10; border-radius:8px; opacity:0.75;
+    style="position:fixed; right:12px; top:56px; z-index:10; border-radius:8px; opacity:0.62;
            border:1px solid rgba(0,0,0,0.2); background:transparent;"></canvas>
 
   <!-- Contador de recoleccion: cuantos "cassettes" ya se sacaron del mapa.
