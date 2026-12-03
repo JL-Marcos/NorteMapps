@@ -49,8 +49,11 @@
     #reproductor button { border: 0; border-radius: 50%; width: 32px; height: 32px; background: #8FE6FF; color: #0B2A33; font-size: 15px; cursor: pointer; padding: 0; }
     #aviso { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); z-index: 15; display: none; max-width: 80vw;
              background: rgba(30,120,60,0.95); color: #fff; padding: 10px 16px; border-radius: 8px; font: 14px system-ui, sans-serif; text-align: center; }
+    #dialogo { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 16; display: none; width: max-content; max-width: min(90vw, 540px);
+               background: rgba(255,255,255,0.96); color: #1b1b1b; padding: 10px 16px 11px; border-radius: 14px; font: 15px/1.38 system-ui, sans-serif; box-shadow: 0 4px 18px rgba(0,0,0,0.35); cursor: pointer; }
+    #dialogo b { display: block; font-size: 12px; letter-spacing: 0.03em; color: #0B6A80; margin-bottom: 2px; }
     @media (max-width: 520px) { #contador-recoleccion .txt-largo { display: none; } }
-    @media (max-height: 480px) { #minimapa { width: 100px; height: 100px; } #joy { width: 104px; height: 104px; bottom: 58px; } .ctl-btn { width: 54px; height: 48px; font-size: 38px; } }
+    @media (max-height: 480px) { #minimapa { width: 140px; height: 140px; } #joy { width: 104px; height: 104px; bottom: 58px; } .ctl-btn { width: 54px; height: 48px; font-size: 38px; } }
   </style>
 
   <script>
@@ -180,6 +183,31 @@
       vPos = vPos || new THREE.Vector3(); el.object3D.getWorldPosition(vPos);
       return { x: vPos.x, y: vPos.y, z: vPos.z };
     }
+    // Muestras grabadas por Jose (2-dic): activos/basura-recoger.mp3 y activos/basura-depositar.mp3 (MP3 a partir de los .ogg de WhatsApp: formato que ya usa
+    // todo el juego). Se cargan al primer gesto; si no cargaron, suena el sonido anterior. ?basurasonido=no las desactiva.
+    var MUESTRAS = { 'basura-recoger': null, 'basura-depositar': null };
+    // Orden de las muestras (Jose, 2-dic: "invertiria los audios, o solo ocuparia el segundo y pondria la campana en el bote"). Desde el 3-dic el modo por defecto es 'campana' (Jose quiso probar basura + campana): al recoger suena la muestra corta (basura-depositar.mp3, 1,5 s) y al depositar la campana del contenedor. ?basurasonido=inv las invierte (corta al recoger, larga al depositar);
+    // al recoger suena la corta (basura-depositar.mp3, 1,5 s) y al depositar la larga (basura-recoger.mp3, 2,7 s). ?basurasonido=orig deja el orden anterior;
+    // ?basurasonido=campana usa solo la corta al recoger y la campana del contenedor al depositar. (?basurasonido=no sigue desactivando las muestras.)
+    var MODO_BASURA = (location.search.match(/[?&]basurasonido=(orig|inv|campana)/) || [])[1] || 'campana';
+    function archivoMuestra(accion) {   // accion: 'recoger' | 'depositar'
+      if (MODO_BASURA === 'orig') return 'basura-' + accion;
+      if (MODO_BASURA === 'campana') return accion === 'recoger' ? 'basura-depositar' : null;   // null = suena la campana
+      return accion === 'recoger' ? 'basura-depositar' : 'basura-recoger';
+    }
+    function cargarMuestras() {
+      var c = ctxAudio(); if (!c || /[?&]basurasonido=no/.test(location.search)) return;
+      Object.keys(MUESTRAS).forEach(function (k) {
+        if (MUESTRAS[k] !== null) return; MUESTRAS[k] = false;
+        fetch('activos/' + k + '.mp3').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+          .then(function (b) { return new Promise(function (ok, no) { c.decodeAudioData(b, ok, no); }); })
+          .then(function (buf) { MUESTRAS[k] = buf; }).catch(function (e) { MUESTRAS[k] = false; console.warn('Muestra no disponible:', k, e); });
+      });
+    }
+    function sonarMuestra(nombre, pos) {
+      var b = MUESTRAS[nombre], c = ctxAudio(); if (!b || !c) return false;
+      var s = c.createBufferSource(); s.buffer = b; s.connect(salidaPosicional(c, pos) || c.destination); s.start(); return true;
+    }
     function sonidoBarrio(nombre, pos) {
       var c = ctxAudio(); if (!c) return;
       var t = c.currentTime + 0.01;
@@ -205,7 +233,9 @@
     // ?ambiente=0 lo quita; ?ambiente=0.5 lo baja; ?ambiente=1.5 lo sube (0 a 2; por defecto 1; antes 0,6: José lo sintió bajo).
     var AMB_PARAM = new URLSearchParams(location.search).get('ambiente');
     var AMB_VOL = AMB_PARAM === null ? 1 : Math.max(0, Math.min(2, parseFloat(AMB_PARAM) || 0));
-    var AMB_POS_M = { x: 3.3, z: 104.3 }, AMB_REF_M = 15, AMB_ROLLOFF = 0.9;
+    // 2-dic (tarde-noche): una jugadora de 10 anos en tablet sintio que el ambiente 'aun no se nota bien'. Cambios: el archivo se subio +8 dB con limitador
+    // (de -29,9 a -22,4 LUFS; original en respaldos/) y cae mas lento con la distancia (referencia 20 m y rolloff 0,45; antes 15 m y 0,9). ?ambroll=N lo ajusta.
+    var AMB_POS_M = { x: 3.3, z: 104.3 }, AMB_REF_M = 20, AMB_ROLLOFF = (function () { var v = parseFloat(new URLSearchParams(location.search).get('ambroll')); return isNaN(v) ? 0.45 : Math.max(0.05, Math.min(2, v)); })();
     var amb = window.NM_AMBIENTE = { estado: '', gain: null, objetivo: -1 };
     function iniciarAmbiente() {
       if (amb.estado || AMB_VOL <= 0) return;
@@ -224,7 +254,7 @@
         .catch(function (err) { amb.estado = 'error'; console.warn('Ambiente de avenida no disponible:', err); });
     }
     ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
-      window.addEventListener(ev, function uno() { ['pointerdown', 'keydown', 'touchstart'].forEach(function (e2) { window.removeEventListener(e2, uno, true); }); iniciarAmbiente(); }, true);
+      window.addEventListener(ev, function uno() { ['pointerdown', 'keydown', 'touchstart'].forEach(function (e2) { window.removeEventListener(e2, uno, true); }); iniciarAmbiente(); cargarMuestras(); }, true);
     });
     // En cada cuadro: el oyente sigue a la camara y el volumen baja a 0 dentro de las salas (x > 200).
     function actualizarAmbiente(camX) {
@@ -239,6 +269,46 @@
       var a = document.getElementById('aviso'); if (!a) return;
       a.textContent = texto; a.style.display = 'block';
       clearTimeout(tAvisoBarrio); tAvisoBarrio = setTimeout(function () { a.style.display = 'none'; }, 2800);
+    }
+    // ---------- VECINOS QUE HABLAN (pedido de Jose, 2-dic) ----------
+    // Personas fijas con las que se conversa con un clic: una afuera del CECOF (recuerda traer los relatos), una dentro del gimnasio (dice cuantos relatos faltan
+    // para la pelicula) y una por cada monton de basura (da una pista de donde esta). El texto se calcula al momento del clic con el estado guardado.
+    var tDialogo = 0;
+    function mostrarDialogo(quien, texto) {
+      var d = document.getElementById('dialogo'); if (!d) return;
+      d.innerHTML = ''; var b = document.createElement('b'); b.textContent = quien; d.appendChild(b); d.appendChild(document.createTextNode(texto));
+      d.style.display = 'block'; clearTimeout(tDialogo); tDialogo = setTimeout(function () { d.style.display = 'none'; }, Math.max(6000, texto.length * 75));
+    }
+    (function () { var d = document.getElementById('dialogo'); if (d) d.addEventListener('click', function () { d.style.display = 'none'; clearTimeout(tDialogo); }); })();
+    function relatosFaltan() { return Math.max(0, TOTAL_FRAGMENTOS - contarRecolectados()); }
+    // Figura de cajas (misma silueta que las personas que caminan) fusionada en la malla 'acc' (posiciones, normales, colores). x,z en unidades de escena;
+    // rotY gira la figura (su frente es +x local); v = { rop, pant, piel, pelo, largo, alto }. Lleva un rombo celeste sobre la cabeza para que se note que habla.
+    function figuraVecino(acc, x, z, rotY, v, E) {
+      var h = v.alto || 1, R = new THREE.Matrix4().makeRotationY(rotY), cc = new THREE.Color();
+      function parte(cx, cy, cz, w, hh, d, color, rx, ry) {
+        var g = new THREE.BoxGeometry(w * E, hh * E, d * E).toNonIndexed();
+        if (rx || ry) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx || 0, ry || 0, 0)));
+        g.translate(cx * E, cy * E, cz * E); g.applyMatrix4(R); g.translate(x, 0, z); cc.set(color);
+        var a = g.attributes.position.array, n = g.attributes.normal.array;
+        for (var i = 0; i < a.length; i++) { acc.pos.push(a[i]); acc.nor.push(n[i]); } for (var j = 0; j < a.length / 3; j++) acc.col.push(cc.r, cc.g, cc.b);
+      }
+      parte(0, 1.1 * h, 0, 0.24, 0.6 * h, 0.42, v.rop);
+      parte(0.02, 1.52 * h, 0, 0.22, 0.22, 0.2, v.piel);
+      parte(0.015, 1.635 * h, 0, 0.25, 0.1, 0.23, v.pelo);
+      if (v.largo) parte(-0.105, 1.47 * h, 0, 0.07, 0.34 * h, 0.22, v.pelo);
+      [-1, 1].forEach(function (sg) { parte(0, 0.4 * h, sg * 0.1, 0.13, 0.8 * h, 0.15, v.pant); parte(0, 1.105 * h, sg * 0.27, 0.1, 0.55 * h, 0.1, v.rop); });
+      if (v.rombo !== false) parte(0, 2.12 * h, 0, 0.2, 0.2, 0.2, '#8FE6FF', Math.PI / 4, Math.PI / 4);
+    }
+    function mallaVecinos(acc, emisivo) {
+      var geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(acc.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(acc.nor, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(acc.col, 3));
+      return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, emissive: emisivo || 0x000000 }));
+    }
+    var PUNTOS_CARDINALES = ['este', 'noreste', 'norte', 'noroeste', 'oeste', 'suroeste', 'sur', 'sureste'];
+    // direccion cardinal de (dx, dz) en el mapa (el norte es -z) y distancia redondeada a 5 m reales
+    function haciaTexto(dx, dz, E) {
+      var ang = Math.atan2(-dz, dx), k = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8, m = Math.max(5, Math.round(Math.hypot(dx, dz) / E / 5) * 5);
+      return 'a unos ' + m + ' metros hacia el ' + PUNTOS_CARDINALES[k];
     }
     // Vuelve clickeable una geometria (la clase va en la geometria real, no en el contenedor: ver [[raycaster-clickable]]).
     function hacerInteractivo(el, alClic) {
@@ -287,6 +357,22 @@
       if (el) el.innerHTML = '🎞️ ' + contarRecolectados() + ' / ' + TOTAL_FRAGMENTOS + '<span class="txt-largo"> relatos</span>' +
         (TOTAL_BASURA ? ' · 🗑️ ' + contarBasuraDepositada() + ' / ' + TOTAL_BASURA + '<span class="txt-largo"> basura</span>' : '');
     }
+    // ---- OBJETIVO (linea fija) ----
+    // Una jugadora de 10 anos (tablet) no entendio el objetivo aunque estaban los carteles: despues del tutorial solo quedaba el contador, sin verbo.
+    // Esta linea dice siempre que hacer segun lo que se lleva. Dentro de las salas se distingue por la posicion de la camara (x > 200 = sala; z > 30 = gimnasio).
+    function actualizarObjetivo() {
+      var el = document.getElementById('objetivo'); if (!el) return;
+      var cam = document.querySelector('[camera]'), p = cam && cam.object3D ? cam.object3D.position : null;
+      var dentro = !!(p && p.x > 200), enGim = dentro && p.z > 30;
+      var n = contarLlevando(), rec = contarRecolectados(), txt = '';
+      if (tutEstado() !== 'listo') txt = dentro ? '' : 'Vuelve al CECOF: haz el tutorial con el cassette de la mesa';
+      else if (n > 0) txt = (dentro && !enGim) ? 'Toca la radio para dejar los cassettes que llevas' : '🎧 Llevas ' + n + ' cassette' + (n > 1 ? 's' : '') + ': llévalos a la radio, dentro del CECOF';
+      else if (rec >= TOTAL_FRAGMENTOS) txt = enGim ? 'Toca la pantalla: ya puedes ver la película' : 'Tienes los ' + TOTAL_FRAGMENTOS + ' relatos: ve al gimnasio y toca la pantalla';
+      else txt = 'Busca cassettes por el barrio y llévalos a la radio (CECOF)';
+      el.textContent = txt; el.style.display = txt ? 'block' : 'none';
+    }
+    ['norte-maps:recoleccion', 'norte-maps:llevando-cambio', 'norte-maps:tutorial', 'load'].forEach(function (ev) { window.addEventListener(ev, actualizarObjetivo); });
+    setInterval(actualizarObjetivo, 700);
     // ---- SUBTITULOS ----
     // Cada relato con transcripcion revisada tiene activos/transcripciones/<id>.json ({segmentos:[{inicio,fin,texto}]}), donde <id> es el del <audio id="audio-<id>">.
     // Se cargan al darle play. Si no existe el archivo (relato aun sin revisar), no se muestra nada. El boton CC los activa o desactiva (se recuerda).
@@ -359,6 +445,26 @@
       var textoB = document.getElementById('texto-basura');
       if (textoB) textoB.setAttribute('text', 'value', nb > 0 ? ('x' + nb) : '');
     }
+    // COLA DE RELATOS (pedido de Jose, 3-dic): al sacar un cassette mientras suena otro relato, el que suena NO se corta: el nuevo espera y empieza cuando
+    // termina el actual. (Si se toca play a mano en el reproductor o en la radio, sigue cortando el otro, como antes.) Al encolar, el audio nuevo se "prepara" con un
+    // play mudo dentro del gesto del clic, porque en iPhone/Safari un audio solo puede arrancar solo despues si antes se toco con un gesto (no probado en iPhone).
+    // ?cola=no deja el comportamiento anterior.
+    var colaRelatos = [];
+    function relatoSonando(excepto) {
+      return [].slice.call(document.querySelectorAll('audio[id^="audio-"]')).some(function (a) { return a !== excepto && !a.paused && !a.ended; });
+    }
+    function encolarRelato(au, pt) {
+      if (colaRelatos.some(function (q) { return q.au === au; })) return;
+      colaRelatos.push({ au: au, pt: pt });
+      try { au.muted = true; var pr = au.play(); if (pr && pr.then) pr.then(function () { au.pause(); au.currentTime = 0; au.muted = false; }).catch(function () { au.muted = false; }); } catch (e) { au.muted = false; }
+    }
+    function siguienteRelato() {
+      if (!colaRelatos.length || relatoSonando(null)) return;
+      var q = colaRelatos.shift(), l = listaLlevados();
+      for (var ix = 0; ix < l.length; ix++) if (l[ix] === q.pt) repIdx = ix;
+      q.au.muted = false; q.au.currentTime = 0; q.au.play().catch(function (e) { console.warn(e); }); refrescarReproductor();
+    }
+    document.addEventListener('ended', function (e) { if (e.target && e.target.tagName === 'AUDIO' && /^audio-/.test(e.target.id)) setTimeout(siguienteRelato, 350); }, true);
     // Solo un audio suena a la vez (pausa cualquier otro que estuviera sonando).
     function pausarOtrosAudios(exceptoId) {
       document.querySelectorAll('audio[id^="audio-"]').forEach(function (a) {
@@ -522,6 +628,15 @@
           if (self.contador >= self.data.clics && self.data.id) {
             marcarLlevando(self.data.id);
             apagarColeccionable(el);
+            // 2-dic: al sacar el cassette suena su relato (el clic es el gesto del usuario que permite el audio). ?autoplay=no lo quita.
+            if (!/[?&]autoplay=no/.test(location.search)) {
+              var pt = (window.NORTE_MAPS.puntos || []).filter(function (pp) { return pp.fragmento === self.data.id; })[0], au = pt && pt.audio ? audioDe(pt) : null;
+              if (au) {
+                var ll = listaLlevados(); for (var ix = 0; ix < ll.length; ix++) if (ll[ix] === pt) repIdx = ix;
+                if (!/[?&]cola=no/.test(location.search) && relatoSonando(au)) { encolarRelato(au, pt); mostrarAviso('Otro relato está sonando: este empieza cuando termine.'); refrescarReproductor(); }
+                else { pausarOtrosAudios(au.id); au.currentTime = 0; au.play().catch(function (e) { console.warn(e); }); refrescarReproductor(); }
+              }
+            }
           }
         });
       }
@@ -545,6 +660,7 @@
         var d = Math.hypot(dx, dz) || 1;
         this.vx = dx / d * rapidez; this.vz = dz / d * rapidez; this.vy = 0.5 * this.data.esc * 2.5;
         this.espera = 500; this.sonar('patada', performance.now());
+        if (this.el.portero) this.el.portero.err = (Math.random() - 0.5) * 2.2 * this.data.esc;   // error del portero en ESTE tiro (hasta +-1,1 m)
       },
       // posicion de la camara en el sistema local de la cancha (devuelve this.va)
       camaraLocal: function () {
@@ -560,6 +676,15 @@
       tick: function (t, dt) {
         var e = this.data.esc, r = this.r, s = Math.min(dt, 50) / 1000, o = this.el.object3D;
         if (this.espera > 0) this.espera -= dt;
+        var pt = this.el.portero;
+        if (pt) {   // el portero se mueve hacia la pelota (con el error de este tiro) si esta en su mitad o viene hacia el
+          // Ronda: va y viene entre los dos palos todo el tiempo (Jose: \"el arquero se movio solo la primera vez\"). Cuando la pelota viene hacia su arco, la marca
+          // con el error de ese tiro. (Antes seguia a la pelota parada en su mitad y se quedaba quieto.)
+          pt.fase = (pt.fase || 0) + s * 2 * Math.PI / pt.periodo;
+          var obj = Math.sin(pt.fase) * pt.lim;
+          if (!this.enGol && this.vx * pt.sx > 0.2 * e) obj = Math.max(-pt.lim, Math.min(pt.lim, this.z + pt.err));
+          var paso = pt.vel * s, dzp = obj - pt.z; pt.z += Math.max(-paso, Math.min(paso, dzp)); pt.ent.object3D.position.z = pt.z;
+        }
         if (this.enGol > 0) {
           this.enGol -= dt;
           if (this.enGol <= 0) { this.x = 0; this.z = 0; this.vx = this.vz = this.vy = 0; this.y = r; o.position.set(0, r, 0); }
@@ -580,7 +705,14 @@
           var f = Math.exp(-0.75 * s); this.vx *= f; this.vz *= f;
           if (Math.hypot(this.vx, this.vz) < 0.02 * e) { this.vx = 0; this.vz = 0; }
         }
-        var lado = halfA - r;   // reja baja a los costados
+        if (pt && this.y < 2.2 * e) {   // ataja: la pelota choca con el cuerpo del portero (caja de 0,7 x 0,9 m) y sale rebotada
+          var bdx = this.x - pt.x, bdz = this.z - pt.z;
+          if (Math.abs(bdx) < pt.rx + r && Math.abs(bdz) < pt.rz + r) {
+            var sg2 = bdx >= 0 ? 1 : -1; this.x = pt.x + sg2 * (pt.rx + r); this.vx = sg2 * Math.max(Math.abs(this.vx) * 0.75, 2 * e); this.vz += (bdz / (pt.rz + r)) * 2 * e; this.vy = Math.max(this.vy, 1.2 * e);
+            this.sonar('rebote', t); if (t - (this.tAt || 0) > 1500) { this.tAt = t; avisoBarrio('¡Atajó el portero!'); }
+          }
+        }
+        var lado = halfA - r;   // costados del recinto
         if (this.z > lado) { this.z = lado; this.vz = -this.vz * 0.7; if (vel > 0.3 * e) this.sonar('rebote', t); }
         else if (this.z < -lado) { this.z = -lado; this.vz = -this.vz * 0.7; if (vel > 0.3 * e) this.sonar('rebote', t); }
         var linea = halfL - 0.15 * e;   // linea de los arcos (ver multicancha)
@@ -599,7 +731,7 @@
     // (no carga otra pagina ni otro <a-scene>). Se usa para entrar/salir de los
     // interiores (CECOF, sala del gimnasio) sin romper la continuidad cartografica.
     AFRAME.registerComponent('portal', {
-      schema: { destino: { type: 'vec3' }, mirara: { type: 'vec3' }, interior: { type: 'boolean', default: false } },
+      schema: { destino: { type: 'vec3' }, mirara: { type: 'vec3' }, interior: { type: 'boolean', default: false }, luz: { type: 'number', default: 0.3 } },
       init: function () {
         var el = this.el, data = this.data;
         el.classList.add('clickable');
@@ -614,7 +746,7 @@
           // Las luces de A-Frame son globales (iluminan todo el mundo por igual). Dentro de una sala
           // se baja la luz general para que se note la luz FOCAL de esa sala; afuera se restaura.
           var amb = document.getElementById('luz-ambiente'), sol = document.getElementById('luz-sol');
-          if (amb) amb.setAttribute('light', 'intensity', data.interior ? 0.3 : 0.9);
+          if (amb) amb.setAttribute('light', 'intensity', data.interior ? data.luz : 0.9);
           if (sol) sol.setAttribute('light', 'intensity', data.interior ? 0 : 0.6);
         });
         el.addEventListener('mouseenter', function () { el.sceneEl.canvas.style.cursor = 'pointer'; });
@@ -699,7 +831,7 @@
         // --- 1. Escala (del HTML, o de ?escala= en la direccion) ---
         var param = parseFloat(new URLSearchParams(location.search).get('escala'));
         var escala = param > 0 ? param : this.data.escala;
-        this.escala = escala; window.ESCALA_SON = escala;
+        this.escala = escala; window.ESCALA_SON = escala; this._sinCulling = /[?&]culling=no/.test(location.search);
         var params = new URLSearchParams(location.search);
         var mostrarRelleno = params.get('relleno') !== 'no';
         // DETALLES DEL BARRIO (pedido de Jose, 2-dic, por etapas para comparar la fluidez en el telefono): ?detalles=0..3 (por defecto 3).
@@ -721,6 +853,20 @@
           );
         }
         this.aEscena = aEscena;
+
+        // --- 2b. LIMITE DEL TERRITORIO (2-dic/3-dic, decidido por Jose con dos fotos aereas del barrio) ---
+        // El poligono del mapa (Google My Maps) pasaba por calle Isabel Rodas, cortaba el humedal por el medio, dejaba fuera la Av. Pedro Aguirre Cerda
+        // (y con ella el relato de Locomocion) y tenia dos bahias en el lado este. El nuevo poligono (metros reales desde el gimnasio, x este, z sur) sigue el
+        // borde casas/arboles del norte (incluye el campamento Norte Grande III), rodea el humedal medido en la foto, incluye la avenida hasta 25 m pasado
+        // Locomocion y rellena las dos bahias del este (que se cierran con vegetacion). ?limite=orig vuelve al poligono original.
+        var TERR_NUEVO_M = [[-249.2,-18.1],[-194.2,33.2],[-263.8,113.9],[-313.3,174.4],[-370.2,222],[-364.7,258.7],[-320.7,328.3],[-251,370.5],[-234.5,387],[-186.9,410.8],[-117.2,453],[0.2,427.9],[13.1,431.1],[25.4,413.9],[39.8,393.0],[52.6,374.2],[59.8,360.9],[68.5,348.4],[81.0,328.8],[89.8,312.2],[122.9,310],[154.1,295.3],[188.9,295.3],[253,346.7],[283.7,369.0],[488.1,100.4],[426.6,55.7],[278.7,84.6],[236.5,5.7],[153,6],[142,-12],[132,-32],[112,-55],[90,-70],[68,-76],[50,-90],[29,-104],[4,-122],[-13,-138],[-37,-150],[-54,-155],[-89,-147],[-123,-135],[-158,-110],[-200,-114],[-240,-94],[-262,-58]];
+        var usarLimiteNuevo = params.get('limite') !== 'orig';
+        datos.territorioOriginal = datos.territorio;
+        if (usarLimiteNuevo) {
+          var mLon = 1 / (RAD * RADIO_TIERRA * cosLat), mLat = 1 / (RAD * RADIO_TIERRA);
+          var terrN = TERR_NUEVO_M.map(function (p) { return [origen.lon + p[0] * mLon, origen.lat - p[1] * mLat]; });
+          terrN.push(terrN[0]); datos.territorio = terrN;
+        }
 
         // --- 3. Ayudas ---
         // Crea un objeto de A-Frame (<a-...>) desde JavaScript y lo mete dentro de "padre".
@@ -1040,10 +1186,10 @@
         // LIMITE DEL BARRIO: el contorno del territorio (el mismo poligono verde del suelo), en unidades de escena.
         // La camara puede alejarse como mucho MARGEN_LIMITE m reales fuera de el (pared invisible + niebla que se espesa).
         this.limiteTerr = datos.territorio.slice(0, -1).map(function (p) { var q = aEscena(p[0], p[1]); return [q.x, q.y]; });
-        this.margenLimite = 30 * escala;
+        this.margenLimite = (usarLimiteNuevo ? 8 : 30) * escala;   // pared invisible: 8 m del contorno con el poligono nuevo (ajustado a los arboles); 30 m con ?limite=orig
         // Holgura sin pared ni niebla alrededor del contorno (decidido por Jose, 29-nov): varios puntos de basura/contenedores del mapa quedan
         // hasta 15 m reales FUERA del contorno y se sentian "fuera de lo recorrible". La niebla del borde y la pared parten desde ahi.
-        this.holguraLimite = 15 * escala;
+        this.holguraLimite = (usarLimiteNuevo ? 0 : 15) * escala;   // el poligono nuevo ya incluye los puntos que antes quedaban hasta 15 m fuera
         // PASILLOS: los puntos de interes (cassettes y basura/contenedores) que quedan mas lejos del contorno que el margen (hoy: Locomocion,
         // a ~80 m reales) serian inalcanzables con la pared invisible. Cada uno tiene un pasillo de 4 u de ancho (20 m reales a cada lado) desde
         // el contorno hasta el punto, donde no hay pared; la niebla se abre al acercarse al punto.
@@ -1079,8 +1225,36 @@
           var geoExt = new THREE.ShapeGeometry(formasExt); geoExt.rotateX(-Math.PI / 2);
           el.setObject3D('territorio-ext', malla(geoExt, '#C2D9BC', -2));
         }
+        // CASAS DEL CAMPAMENTO NORTE (decidido por Jose, 3-dic): dos filas de casas pequenas (5,5-7,5 x 6,5-9 m) paralelas al borde casas/arboles, entre el
+        // contorno antiguo (calle Isabel Rodas) y el borde nuevo; el espacio interior queda abierto como en la foto. Son INVENTADAS (relleno), como las demas.
+        // Posiciones generadas en un script con semilla fija (centro x,z, ancho, fondo, angulo en grados) y descartadas las que pisan calles, edificios o puntos.
+        // ?campamento=no las quita.
+        var CASAS_CAMP = [[117.4, -35.1, 5.5, 8.5, -134.5], [104.1, -48.7, 6.8, 8.2, -142.0], [96.6, -54.7, 5.7, 7.8, -145.4], [97.7, -40.5, 7.5, 8.7, -150.3], [89.2, -43.5, 7.2, 7.8, -147.4], [75.8, -64.5, 6.6, 7.8, -160.7], [71.9, -53.0, 7.2, 7.3, -157.8], [45.1, -68.6, 7.1, 8.1, -148.3], [42.1, -86.1, 7.1, 8.9, -150.8], [34.6, -89.3, 6.2, 7.6, -150.7], [28.1, -94.9, 5.8, 8.1, -146.5], [35.7, -76.0, 5.9, 7.4, -145.7], [27.2, -79.1, 5.8, 7.3, -143.3], [21.8, -85.3, 5.7, 8.0, -143.4], [20.3, -100.1, 7.0, 6.9, -148.6], [12.7, -104.9, 6.4, 8.6, -148.9], [14.6, -89.7, 7.5, 7.6, -145.3], [5.1, -94.6, 7.4, 8.1, -145.1], [-2.2, -100.2, 5.7, 8.7, -140.9], [-3.5, -118.5, 6.9, 8.1, -141.5], [-11.4, -123.5, 5.9, 8.9, -130.0], [-13.5, -107.6, 6.8, 8.8, -132.7], [-19.2, -115.6, 5.5, 7.8, -131.3], [-21.3, -132.1, 5.8, 8.5, -152.6], [-29.6, -136.4, 6.7, 8.0, -147.4], [-36.8, -140.4, 6.0, 8.2, -154.0], [-26.1, -120.0, 6.6, 7.8, -159.1], [-32.9, -126.0, 6.7, 6.7, -147.5], [-42.1, -129.4, 6.8, 7.9, -154.0], [-52.6, -146.4, 5.7, 6.7, -163.1], [-55.6, -134.9, 6.7, 6.8, -157.1], [-64.2, -143.5, 6.1, 8.7, 169.8], [-73.2, -141.3, 7.2, 7.5, 167.0], [-82.5, -139.4, 7.0, 8.0, 168.4], [-63.1, -131.7, 5.6, 7.7, 162.1], [-79.0, -127.9, 7.0, 6.6, 168.6], [-97.5, -134.9, 5.9, 6.7, 155.9], [-106.9, -132.4, 5.7, 9.0, 159.2], [-114.4, -129.4, 6.0, 8.5, 160.9], [-87.1, -126.7, 5.8, 8.8, 156.6], [-94.7, -121.7, 6.6, 8.7, 161.3], [-112.1, -115.9, 7.2, 7.8, 166.6], [-121.2, -123.7, 7.4, 8.1, 151.1], [-136.4, -115.2, 5.5, 8.0, 138.1], [-144.6, -110.1, 6.9, 7.9, 145.1], [-150.3, -104.3, 6.5, 6.6, 142.4], [-121.7, -111.9, 6.3, 6.7, 146.9], [-128.5, -106.2, 6.6, 7.8, 142.2], [-135.3, -99.8, 5.8, 6.7, 142.3], [-144.5, -95.2, 7.4, 8.7, 148.4]];
+        var edifExtra = [];
+        if (usarLimiteNuevo && params.get('campamento') !== 'no') {
+          var mLon2 = 1 / (RAD * RADIO_TIERRA * cosLat), mLat2 = 1 / (RAD * RADIO_TIERRA);
+          CASAS_CAMP.forEach(function (c) {
+            var a = c[4] * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), hw = c[2] / 2, hd = c[3] / 2;
+            var esq = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(function (q) { var x = c[0] + q[0] * ca - q[1] * sa, z = c[1] + q[0] * sa + q[1] * ca; return [origen.lon + x * mLon2, origen.lat - z * mLat2]; });
+            edifExtra.push({ tipo: 'relleno', nombre: '', alto: 3.1, real: false, pts: esq });
+          });
+        }
+        // CASAS DE LA FOTO (decidido por Jose, 3-dic): la captura satelital referencias/humedal y casas.png mostraba cientos de techos en el interior de las manzanas
+        // (entre Aguas Blancas, Pje Tacora, Visviri, Rancagua y el humedal) donde los datos solo traian 5 edificios. Se segmentaron los techos claros de la foto
+        // (registrada con los cruces Rancagua x Chuquicamata y Pje Tacora x Chuquicamata, 4,69 px/m), se ajustaron rectangulos orientados y se descartaron los que
+        // pisan calzadas, edificios existentes o el exterior del territorio. Son APROXIMADAS (huella y orientacion leidas de la foto; la altura es la de relleno).
+        // Posiciones: centro x,z (m), largo, ancho, angulo en grados. ?casasfoto=no las quita.
+        var CASAS_FOTO = [[90.6, 214.9, 12.5, 10.7, 130.9], [118.4, 227.7, 14.4, 8.9, 137.3], [205.6, 157.4, 11.6, 10.4, 60.2], [108.5, 280.1, 13.7, 8.2, 132.9], [150.3, 275.5, 14.6, 7.5, 173.1], [235.9, 143.0, 11.9, 8.9, 128.0], [120.7, 189.3, 14.1, 7.3, 149.1], [128.4, 216.3, 12.3, 8.0, -34.1], [144.3, 197.8, 11.9, 8.2, 142.9], [188.7, 252.6, 12.8, 7.4, 144.6], [197.8, 145.5, 12.0, 7.5, 34.7], [63.7, 186.6, 12.0, 7.3, 127.2], [101.4, 195.8, 9.7, 9.0, -15.2], [310.0, 301.7, 15.8, 5.4, 124.6], [40.8, 228.9, 12.0, 7.0, 98.4], [73.3, 222.6, 10.5, 7.8, 64.5], [89.4, 193.0, 10.4, 7.8, 117.9], [53.8, 233.4, 10.2, 7.9, 123.2], [245.2, 132.6, 10.8, 7.2, 48.1], [231.7, 172.1, 11.2, 7.0, 34.5], [99.5, 158.9, 12.1, 5.7, 105.2], [110.3, 163.7, 8.4, 8.0, -173.9], [160.1, 239.4, 8.1, 7.6, 33.2], [239.8, 154.4, 8.2, 7.5, 105.1], [102.4, 228.3, 11.2, 5.5, 22.3], [87.0, 154.9, 6.5, 9.4, -42.2], [92.4, 150.0, 6.5, 9.4, -42.2], [195.3, 241.5, 10.4, 5.9, 65.6], [113.2, 208.2, 7.1, 8.5, 74.6], [150.1, 234.3, 8.4, 7.1, 75.9], [268.3, 287.4, 6.0, 9.8, -174.0], [75.3, 179.7, 8.6, 6.8, -169.0], [105.2, 269.3, 7.8, 7.4, 110.9], [203.4, 228.4, 5.7, 9.8, 151.0], [197.9, 231.5, 5.7, 9.8, 151.0], [285.4, 241.4, 10.8, 5.1, 67.8], [213.2, 170.3, 5.7, 9.7, 104.1], [100.1, 256.9, 6.6, 8.2, 86.8], [91.1, 257.4, 6.6, 8.2, 86.8], [91.5, 264.7, 6.6, 8.2, 86.8], [91.9, 272.0, 6.6, 8.2, 86.8], [92.3, 279.3, 6.6, 8.2, 86.8], [114.3, 245.9, 8.4, 6.3, 6.2], [113.5, 252.9, 8.4, 6.3, 6.2], [123.6, 246.9, 8.4, 6.3, 6.2], [122.8, 253.9, 8.4, 6.3, 6.2], [251.1, 206.9, 11.2, 4.7, 31.7], [80.1, 248.9, 5.8, 9.0, 163.2], [73.9, 250.8, 5.8, 9.0, 163.2], [67.8, 252.7, 5.8, 9.0, 163.2], [68.6, 242.1, 6.8, 7.6, 156.0], [65.1, 234.4, 6.8, 7.6, 156.0], [61.7, 245.1, 6.8, 7.6, 156.0], [54.8, 248.2, 6.8, 7.6, 156.0], [221.6, 298.9, 6.5, 7.8, 178.7], [214.3, 299.0, 6.5, 7.8, 178.7], [214.1, 290.3, 6.5, 7.8, 178.7], [207.0, 299.2, 6.5, 7.8, 178.7], [206.9, 290.5, 6.5, 7.8, 178.7], [183.4, 213.2, 6.1, 8.3, 30.7], [119.2, 263.3, 7.1, 7.0, 44.2], [124.9, 268.9, 7.1, 7.0, 44.2], [119.5, 274.5, 7.1, 7.0, 44.2], [130.6, 274.4, 7.1, 7.0, 44.2], [125.2, 280.0, 7.1, 7.0, 44.2], [136.3, 279.9, 7.1, 7.0, 44.2], [130.8, 285.5, 7.1, 7.0, 44.2], [164.8, 283.8, 6.8, 7.3, -146.8], [169.3, 277.0, 6.8, 7.3, -146.8], [173.7, 270.3, 6.8, 7.3, -146.8], [178.1, 263.5, 6.8, 7.3, -146.8], [163.0, 272.9, 6.8, 7.3, -146.8], [167.4, 266.1, 6.8, 7.3, -146.8], [171.8, 259.4, 6.8, 7.3, -146.8], [161.1, 262.0, 6.8, 7.3, -146.8], [165.5, 255.2, 6.8, 7.3, -146.8], [150.3, 264.7, 6.8, 7.3, -146.8], [154.8, 257.9, 6.8, 7.3, -146.8], [159.2, 251.1, 6.8, 7.3, -146.8], [139.6, 267.4, 6.8, 7.3, -146.8], [144.0, 260.6, 6.8, 7.3, -146.8], [148.5, 253.8, 6.8, 7.3, -146.8], [152.9, 247.0, 6.8, 7.3, -146.8], [133.3, 263.2, 6.8, 7.3, -146.8], [137.7, 256.5, 6.8, 7.3, -146.8], [142.2, 249.7, 6.8, 7.3, -146.8], [135.9, 245.6, 6.8, 7.3, -146.8], [140.3, 238.8, 6.8, 7.3, -146.8], [146.1, 287.6, 7.8, 6.0, 103.8], [137.5, 294.4, 7.8, 6.0, 103.8], [129.0, 301.2, 7.8, 6.0, 103.8], [66.5, 263.8, 6.4, 7.3, 47.3], [77.3, 263.5, 6.4, 7.3, 47.3], [71.3, 269.0, 6.4, 7.3, 47.3], [82.1, 268.8, 6.4, 7.3, 47.3], [76.2, 274.3, 6.4, 7.3, 47.3], [81.0, 279.5, 6.4, 7.3, 47.3], [90.7, 290.0, 6.4, 7.3, 47.3], [201.0, 282.0, 7.5, 6.2, -171.9], [261.9, 177.6, 8.9, 4.9, 32.0], [208.8, 237.8, 6.6, 6.6, 26.7], [215.4, 241.1, 6.6, 6.6, 26.7], [222.0, 244.4, 6.6, 6.6, 26.7], [228.6, 247.7, 6.6, 6.6, 26.7], [84.1, 167.7, 8.1, 5.2, 135.6], [80.1, 163.6, 8.1, 5.2, 135.6], [73.6, 169.9, 8.1, 5.2, 135.6], [108.7, 237.4, 8.1, 5.2, 167.6], [101.2, 245.0, 8.1, 5.2, 167.6], [100.0, 239.4, 8.1, 5.2, 167.6], [34.9, 238.5, 7.8, 5.3, 37.2], [341.5, 259.5, 6.8, 6.1, 123.1], [318.8, 244.6, 6.8, 6.1, 123.1], [337.4, 265.8, 6.8, 6.1, 123.1], [314.7, 251.0, 6.8, 6.1, 123.1], [333.2, 272.2, 6.8, 6.1, 123.1], [310.5, 257.3, 6.8, 6.1, 123.1], [329.1, 278.5, 6.8, 6.1, 123.1], [324.9, 284.9, 6.8, 6.1, 123.1], [320.8, 291.2, 6.8, 6.1, 123.1], [298.1, 276.4, 6.8, 6.1, 123.1], [304.2, 316.6, 6.8, 6.1, 123.1], [300.1, 323.0, 6.8, 6.1, 123.1], [295.9, 329.3, 6.8, 6.1, 123.1], [291.8, 335.7, 6.8, 6.1, 123.1], [287.6, 342.0, 6.8, 6.1, 123.1], [264.2, 267.5, 8.2, 5.0, 38.7], [253.0, 174.5, 7.7, 5.4, 142.4], [172.3, 215.0, 7.5, 5.4, 131.6], [166.7, 221.2, 7.5, 5.4, 131.6], [181.5, 225.7, 5.9, 6.7, 59.5], [175.0, 229.5, 5.9, 6.7, 59.5], [184.8, 231.4, 5.9, 6.7, 59.5], [178.4, 235.2, 5.9, 6.7, 59.5], [105.1, 300.9, 6.6, 6.0, -8.4], [106.1, 307.5, 6.6, 6.0, -8.4], [112.4, 299.8, 6.6, 6.0, -8.4], [113.4, 306.4, 6.6, 6.0, -8.4], [119.6, 298.7, 6.6, 6.0, -8.4], [120.6, 305.3, 6.6, 6.0, -8.4], [158.8, 206.6, 8.8, 4.4, 117.6], [199.6, 131.0, 6.7, 5.7, 169.2], [192.3, 132.4, 6.7, 5.7, 169.2], [68.3, 194.9, 6.2, 6.1, 102.4], [66.8, 201.7, 6.2, 6.1, 102.4], [60.2, 200.3, 6.2, 6.1, 102.4], [65.3, 208.5, 6.2, 6.1, 102.4], [58.7, 207.0, 6.2, 6.1, 102.4], [52.1, 205.6, 6.2, 6.1, 102.4], [63.8, 215.3, 6.2, 6.1, 102.4], [57.2, 213.8, 6.2, 6.1, 102.4], [50.6, 212.3, 6.2, 6.1, 102.4], [256.3, 182.7, 7.5, 5.1, 68.2], [251.9, 140.8, 8.4, 4.5, 33.8], [239.3, 181.9, 6.4, 5.9, 108.2], [151.8, 132.8, 9.3, 4.0, 97.3], [215.0, 274.7, 6.9, 5.3, 172.0], [115.4, 173.5, 7.2, 4.6, 177.4], [152.6, 213.0, 6.1, 5.5, -148.4], [127.0, 235.6, 5.9, 5.6, -20.2], [133.1, 233.3, 5.9, 5.6, -20.2], [61.0, 256.0, 6.3, 5.2, 52.4], [56.4, 259.5, 6.3, 5.2, 52.4], [54.6, 198.6, 7.3, 4.5, 104.5], [84.9, 224.3, 6.0, 5.4, 95.4], [109.3, 182.1, 6.0, 5.4, 13.5], [116.9, 285.4, 6.2, 5.2, 103.5], [223.8, 169.0, 9.3, 3.4, 127.8], [157.8, 290.7, 7.0, 4.5, 32.5], [164.4, 199.7, 6.7, 4.6, 47.1], [75.6, 200.6, 6.6, 4.7, 135.5], [220.3, 147.9, 6.5, 4.7, 22.5], [256.1, 219.0, 7.3, 3.7, 126.5], [83.8, 240.6, 6.9, 3.4, 35.3], [195.4, 165.8, 5.3, 4.4, 32.0], [171.8, 249.6, 5.6, 3.9, 165.0], [137.7, 185.4, 5.4, 4.0, -48.2], [281.0, 277.0, 4.9, 4.4, 71.0], [223.4, 178.2, 4.8, 4.1, 82.2], [242.3, 199.4, 4.9, 4.0, 154.9], [80.4, 325.1, 5.9, 3.3, 121.7], [325.9, 200.4, 5.0, 3.8, 12.1], [89.0, 247.4, 4.9, 3.7, 106.7], [313.1, 317.2, 4.4, 4.1, 38.1], [257.0, 199.2, 4.8, 3.4, 46.2], [165.4, 209.7, 4.5, 3.6, 136.7], [223.3, 267.0, 4.9, 3.0, 35.7], [109.2, 219.5, 4.2, 3.1, 13.5], [104.9, 204.2, 4.4, 2.8, 111.5], [265.0, 129.3, 3.9, 3.2, 123.0]];
+        if (params.get('casasfoto') !== 'no') {
+          var mLon3 = 1 / (RAD * RADIO_TIERRA * cosLat), mLat3 = 1 / (RAD * RADIO_TIERRA);
+          CASAS_FOTO.forEach(function (c) {
+            var a = c[4] * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), hw = c[2] / 2, hd = c[3] / 2;
+            var esq = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(function (q) { var x = c[0] + q[0] * ca - q[1] * sa, z = c[1] + q[0] * sa + q[1] * ca; return [origen.lon + x * mLon3, origen.lat - z * mLat3]; });
+            edifExtra.push({ tipo: 'relleno', nombre: '', alto: 3.1, real: false, pts: esq });
+          });
+        }
         var contadorRec = this.huellasRecortadas = { n: 0, ids: [] };
-        (datos.edificios || []).forEach(function (e, k) {
+        (datos.edificios || []).concat(edifExtra).forEach(function (e, k) {
           if (!e.real && !mostrarRelleno) return;
           var contorno = e.pts.map(function (p) { return aEscena(p[0], p[1]); });
           // HUELLA SOBRE LA CALZADA (aviso de Jose, 2-dic: "una casa en Iquique esta sobre la calle", esquina Iquique con Tocopilla; en los datos es el
@@ -1385,9 +1559,39 @@
           geoE.setAttribute('color', new THREE.Float32BufferAttribute(colE, 3));
           geoE.setIndex(idxE);
           // flatShading: cada cara se ilumina por separado (se ve "maqueta" y no hacen falta normales)
-          el.setObject3D('edificios', new THREE.Mesh(geoE, new THREE.MeshStandardMaterial({
-            vertexColors: true, flatShading: true, roughness: 1, side: THREE.DoubleSide
-          })));
+          var matE = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, side: THREE.DoubleSide });
+          var meshE = new THREE.Mesh(geoE, matE);
+          el.setObject3D('edificios', meshE);
+          // PARTICION EN CELDAS (2-dic, probada a pedido de Jose): antes las casas eran UNA sola malla y la tarjeta grafica la dibujaba entera aunque se
+          // mirara hacia otro lado. Ahora se reparten los triangulos en celdas cuadradas (CELDA_CASAS m reales; ?celda=N la cambia) segun donde cae el centro de
+          // cada triangulo. Cada celda es un objeto con SU PROPIA esfera de recorte y comparte los mismos vertices y material (no se duplica nada): la tarjeta
+          // solo dibuja las celdas que caen dentro del campo visual. Se ve identico. ?casas=entera deja la malla unica de antes (que sigue existiendo, oculta,
+          // porque las pruebas leen su geometria).
+          var CELDA_CASAS = parseFloat(params.get('celda')) || 80;
+          // CULLING POR NIEBLA (3-dic, idea de Jose: lo que no se ve por la niebla igual cuesta llamadas): cada celda (casas e instanciados) se oculta mientras TODA
+          // su esfera queda mas lejos que el final de la niebla (fog.far); a esa distancia la niebla ya es 100% color de horizonte, asi que no cambia lo que se ve.
+          // Se revisa en cada cuadro (unos 300 objetos). ?culling=no lo desactiva.
+          var celdasNiebla = [];
+          this.celdasNiebla = celdasNiebla;
+          if (params.get('casas') !== 'entera') {
+            var cs = CELDA_CASAS * escala, celdas = {}, pa = geoE.attributes.position.array;
+            for (var ti = 0; ti < idxE.length; ti += 3) {
+              var ia = idxE[ti] * 3, ib = idxE[ti + 1] * 3, ic = idxE[ti + 2] * 3;
+              var cxT = (pa[ia] + pa[ib] + pa[ic]) / 3, czT = (pa[ia + 2] + pa[ib + 2] + pa[ic + 2]) / 3, kk = Math.floor(cxT / cs) + ',' + Math.floor(czT / cs);
+              (celdas[kk] || (celdas[kk] = [])).push(idxE[ti], idxE[ti + 1], idxE[ti + 2]);
+            }
+            meshE.visible = false;   // la malla entera queda solo como referencia (no se dibuja)
+            var nCeldas = 0;
+            Object.keys(celdas).forEach(function (kk) {
+              var ind = celdas[kk], gC = new THREE.BufferGeometry();
+              gC.setAttribute('position', geoE.attributes.position); gC.setAttribute('color', geoE.attributes.color); gC.setIndex(ind);
+              var bb = new THREE.Box3(), vv = new THREE.Vector3();
+              for (var q = 0; q < ind.length; q++) { vv.set(pa[ind[q] * 3], pa[ind[q] * 3 + 1], pa[ind[q] * 3 + 2]); bb.expandByPoint(vv); }
+              gC.boundingBox = bb; gC.boundingSphere = bb.getBoundingSphere(new THREE.Sphere());
+              var mC = new THREE.Mesh(gC, matE); mC.name = 'casas-celda-' + kk; el.setObject3D('edificios-celda-' + (nCeldas++), mC); celdasNiebla.push(mC);
+            });
+            this.celdasCasas = nCeldas;
+          }
         }
 
         // --- 9. INTERIORES: el CECOF (con la radio adentro) y la sala del gimnasio (con el mural).
@@ -1409,7 +1613,8 @@
           // Centros de los iconos medidos sobre la foto del mural. (Una "correccion" anterior con la imagen de Jose uso una referencia
           // sesgada y los subio ~0,13 del alto; se volvio a estos valores y se agrego el ajuste manual AJUSTE_PUNTITOS, mas abajo.)
           gimnasio: [0.459, 0.568], radio: [0.415, 0.534], cecof: [0.421, 0.579],
-          huerta: [0.376, 0.514], 'perritos-a': [0.370, 0.656], 'perritos-b': [0.567, 0.651],
+          huerta: [0.376, 0.514], 'perritos-a': [0.370, 0.656], casas: [0.305, 0.723],   // 2-dic: icono de la casita roja, abajo-izquierda del de perritos-A (indicado por Jose; u,v medidos sobre el recorte y convertidos a la foto completa)
+          
           'comida-rapida': [0.591, 0.733], cancha: [0.629, 0.683], locomocion: [0.747, 0.616]
         };
         // ===== CALIBRACION MANUAL DE LOS PUNTITOS DEL MURAL =====
@@ -1601,6 +1806,8 @@
           puerta.setAttribute('portal', 'destino: ' + salida.x + ' ' + (1.6 * escala) + ' ' + salida.z + '; mirara: ' + salida.mirX + ' ' + (1.6 * escala) + ' ' + salida.mirZ + '; interior: false');
         }
 
+        // Luz general dentro del gimnasio: baja (0.05 vs 0.3 de las otras salas) para dar la impresion de exposicion/sala de cine; cada foto lleva su luz puntual.
+        var LUZ_GIMNASIO = (function () { var m = /[?&]luzgim=([0-9.]+)/.exec(location.search); return m ? parseFloat(m[1]) : 0.05; })();
         function construirSalaGimnasio(salida) {
           var PUERTA_GIM_X = -8.5;   // m reales: la puerta de entrada se corre hacia el lado de las gradas (muro izquierdo), decidido por Jose 2-dic
           var sala = crear('a-entity', { position: SALA_GIMNASIO.x + ' ' + SALA_GIMNASIO.y + ' ' + SALA_GIMNASIO.z });
@@ -1638,6 +1845,59 @@
             puntitos[clave] = crear('a-sphere', { radius: 0.055 * escala, 'segments-width': 10, 'segments-height': 8 }, sala);
           });
           posicionarPuntitos();
+          // EXPOSICION (idea de Jose, 2-dic): fotos de la inauguracion del mapa, chicas, en atriles como cuadros (60 x 40 cm). Una fila de 7 delante de la puerta,
+          // mirando hacia ella. Los atriles van fusionados en UNA malla; cada foto es un plano con su textura (activos/exposicion/exp-N.jpg, 1024 px).
+          // Orden y posicion se cambian aqui (EXPO_FOTOS, EXPO_Z, EXPO_X0, EXPO_PASO; metros reales). ?exposicion=no la quita.
+          (function () {
+            if (/[?&]exposicion=no/.test(location.search)) return;
+            var EXPO_LUZ = (function () { var m = /[?&]expoluz=([0-9.]+)/.exec(location.search); return m ? parseFloat(m[1]) : 1.1; })(), EXPO_FOTOS = 7, EXPO_Z = 0, EXPO_X0 = -5.4, EXPO_PASO = 1.8, E = escala;
+            // La fila va PARALELA a la pared de la pantalla (pared derecha), a 3,5 m de ella y centrada en la pantalla, con las fotos mirando hacia el interior (Jose, 2-dic):
+            // todo se arma en coordenadas locales de la fila (x a lo largo, z hacia el frente) dentro de la entidad 'expo', girada -90 grados.
+            var expo = crear('a-entity', { position: (dim.ancho / 2 - dim.grosor - 3.5 * E) + ' 0 ' + (2 * E), rotation: '0 -90 0' }, sala);
+            var pos = [], nor = [], col = [], cc = new THREE.Color(), M4 = new THREE.Matrix4(), QQ = new THREE.Quaternion(), EU = new THREE.Euler(), V3 = new THREE.Vector3(), V1 = new THREE.Vector3(1, 1, 1);
+            function caja(w, h, d, x, y, z, rx, color) {
+              M4.compose(V3.set(x * E, y * E, z * E), QQ.setFromEuler(EU.set(rx || 0, 0, 0)), V1);
+              var g = new THREE.BoxGeometry(w * E, h * E, d * E).toNonIndexed(); g.applyMatrix4(M4); cc.set(color);
+              var a = g.attributes.position.array, n = g.attributes.normal.array;
+              for (var i = 0; i < a.length; i++) { pos.push(a[i]); nor.push(n[i]); } for (var j = 0; j < a.length / 3; j++) col.push(cc.r, cc.g, cc.b);
+            }
+            var RAD = Math.PI / 180;
+            for (var k = 0; k < EXPO_FOTOS; k++) {
+              var x = EXPO_X0 + k * EXPO_PASO;
+              caja(0.04, 1.55, 0.04, x - 0.3, 0.77, EXPO_Z - 0.06, -6 * RAD, '#8A6A45');   // patas delanteras (inclinadas hacia atras)
+              caja(0.04, 1.55, 0.04, x + 0.3, 0.77, EXPO_Z - 0.06, -6 * RAD, '#8A6A45');
+              caja(0.04, 1.5, 0.04, x, 0.74, EXPO_Z - 0.5, 24 * RAD, '#7A5C3A');             // pata trasera
+              caja(0.7, 0.03, 0.13, x, 0.8, EXPO_Z + 0.02, 0, '#8A6A45');                     // repisa
+              caja(0.66, 0.46, 0.03, x, 1.03, EXPO_Z + 0.0, -8 * RAD, '#2B2118');             // marco
+            }
+            var geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+            var atriles = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 })); atriles.name = 'atriles-exposicion';
+            var raizAt = crear('a-entity', {}, expo); raizAt.object3D.add(atriles);
+            for (var q = 0; q < EXPO_FOTOS; q++) {
+              crear('a-plane', { width: 0.6 * E, height: 0.4 * E, position: ((EXPO_X0 + q * EXPO_PASO) * E) + ' ' + (1.03 * E) + ' ' + ((EXPO_Z + 0.02) * E), rotation: '-8 0 0', material: 'src: url(activos/exposicion/exp-' + (q + 1) + '.jpg); shader: standard; roughness: 1; metalness: 0' }, expo);
+              // luz puntual propia de cada foto (intensidad baja, alcance corto: solo ilumina su cuadro y un poco de piso)
+              crear('a-entity', { light: 'type: point; color: #FFE8C2; intensity: ' + EXPO_LUZ + '; distance: ' + (2.4 * E) + '; decay: 1', position: ((EXPO_X0 + q * EXPO_PASO) * E) + ' ' + (1.5 * E) + ' ' + ((EXPO_Z + 0.7) * E) }, expo);
+            }
+            // (el rotulo de la exposicion sigue abajo)
+            crear('a-box', { width: 1.5 * E, height: 0.5 * E, depth: 0.03 * E, position: ((EXPO_X0 - 1.5) * E) + ' ' + (1.3 * E) + ' ' + (EXPO_Z * E), color: '#1E1A16' }, expo);
+            crear('a-entity', { text: 'value: EXPOSICION\nInauguracion del mapa\ninteractivo; align: center; color: #FFE9A8; width: ' + (1.4 * E) + '; wrapCount: 22; font: mozillavr', position: ((EXPO_X0 - 1.5) * E) + ' ' + (1.3 * E) + ' ' + ((EXPO_Z + 0.03) * E) }, expo);
+          })();
+          // VECINA DEL EVENTO dentro del gimnasio (pedido de Jose, 2-dic): al tocarla dice cuantos relatos faltan para la pelicula. Con la luz general baja se
+          // iluminaba gris, asi que lleva su propia luz puntual (como las fotos de la exposicion). ?vecinos=no la quita.
+          (function () {
+            if (/[?&]vecinos=no/.test(location.search)) return;
+            var E = escala, acc = { pos: [], nor: [], col: [] }, vx = 2.6 * E, vz = 5.2 * E;
+            figuraVecino(acc, vx, vz, Math.atan2(-(9 * E - vz), -vx), { rop: '#3E5C76', pant: '#23262B', piel: '#C99A74', pelo: '#2B1D14', largo: true, alto: 1.0 }, E);
+            var raizG = crear('a-entity', {}, sala); var mG = mallaVecinos(acc, 0x000000); mG.name = 'vecino-gimnasio'; raizG.object3D.add(mG);
+            crear('a-entity', { light: 'type: point; color: #FFF1D6; intensity: 2.6; distance: ' + (4 * E) + '; decay: 1', position: (vx + 0.5 * E) + ' ' + (1.9 * E) + ' ' + (vz + 1.3 * E) }, raizG);
+            var zonaG = crear('a-box', { width: 0.9 * E, height: 2.1 * E, depth: 0.9 * E, position: vx + ' ' + (1.05 * E) + ' ' + vz, material: 'opacity: 0; transparent: true; depthWrite: false' }, raizG);
+            hacerInteractivo(zonaG, function () {
+              var f = relatosFaltan();
+              mostrarDialogo('Vecina del evento', f > 0
+                ? 'Todavía no podemos empezar la película: te faltan ' + f + ' relatos. Revisa el mapa del mural y sigue buscando cassettes por el barrio.'
+                : '¡Están todos los relatos! Cuando quieras, toca la pantalla y empezamos la película.');
+            });
+          })();
           // Calibracion con el teclado (solo dentro de esta sala): I/K = suben/bajan, J/L = izquierda/derecha; Shift = pasos 5 veces mayores.
           window.addEventListener('keydown', function (e) {
             var cam = document.querySelector('[camera]'); if (!cam || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -1822,6 +2082,7 @@
         this.colisiones = colisiones;
         datos.puntos.forEach(function (p) {
           if (p.tipo === 'radio') return;   // la radio ya no va afuera: vive dentro del CECOF
+          if (p.nombre === 'perritos callejeros' && !p.audio) return;   // Jose (2-dic): sin farol ni cartel en el segundo punto de perritos (cerca de la cancha); el punto sigue existiendo para ubicar al perro y a la persona
           var q = aEscena(p.lon, p.lat);
           var marca = crear('a-entity', { position: q.x + ' 0 ' + q.y });
           var altoCartel = 3.4 * escala;
@@ -1880,7 +2141,7 @@
                            mirX: (vol.cx + d0 * vol.ux) * escala, mirZ: (vol.cz + d0 * vol.uz) * escala };
             var sala = p.tipo === 'gimnasio' ? SALA_GIMNASIO : SALA_CECOF;
             var zEnt = p.tipo === 'gimnasio' ? 9 : 3, zMir = p.tipo === 'gimnasio' ? -12 : 0;   // el gimnasio es mas hondo: se entra 6 m dentro de la puerta, mirando al mural
-            puertaExt.setAttribute('portal', 'destino: ' + sala.x + ' ' + (1.6 * escala) + ' ' + (sala.z + zEnt * escala) + '; mirara: ' + sala.x + ' ' + (1.6 * escala) + ' ' + (sala.z + zMir * escala) + '; interior: true');
+            puertaExt.setAttribute('portal', 'destino: ' + sala.x + ' ' + (1.6 * escala) + ' ' + (sala.z + zEnt * escala) + '; mirara: ' + sala.x + ' ' + (1.6 * escala) + ' ' + (sala.z + zMir * escala) + '; interior: true' + (p.tipo === 'gimnasio' ? '; luz: ' + LUZ_GIMNASIO : ''));
             if (p.tipo === 'gimnasio') construirSalaGimnasio(salida);
             else { construirSalaCecof(salida, radioData); inicioSala = new THREE.Vector3(SALA_CECOF.x, 1.6 * escala, SALA_CECOF.z + 2.4 * escala); }
           }
@@ -2109,6 +2370,119 @@
           }
         }
 
+
+        // --- VIAJE EN COLECTIVO (pedido de Jose, 2-3 dic; ?colectivo=no lo quita; ?colectivovel=N cambia la velocidad en m/s reales, 11 por defecto) ---
+        // Trayecto que definio Jose: desde el relato de Locomocion, por la Av. Pedro Aguirre Cerda, hasta la calle perpendicular que llega a El Narigon (Chuquicamata).
+        // Se construye con las calles de los datos (avenida -> empalme corto -> Chuquicamata hasta el punto mas cercano al Narigon), unos 600 m reales. Se sube
+        // tocando el auto estacionado del medio (lleva un rombo amarillo). Durante el viaje la camara va sentada (1,25 m) en el carril derecho, se puede mirar
+        // alrededor, no hay colisiones ni caminar; "Llegar ahora" salta al destino. Al llegar, el aviso dice hacia donde queda el CECOF. Es una decision mia
+        // (pasajero con camara en vez de salto con transicion), no confirmada con Jose ni con el profesor.
+        var compC = this;
+        (function () {
+          if (/[?&]colectivo=no/.test(location.search) || estacionados.length < 2 || !qLoco) return;
+          var E = escala;
+          function poli(nombre) { var c = datos.calles.filter(function (k) { return k.nombre === nombre; })[0]; return c ? c.pts.map(function (q) { var v = aEscena(q[0], q[1]); return [v.x, v.y]; }) : null; }
+          function acumular(P) { var a = [0]; for (var i = 1; i < P.length; i++) a.push(a[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); return a; }
+          function cercano(P, p) {
+            var a = acumular(P), best = null;
+            for (var i = 0; i < P.length - 1; i++) {
+              var sx = P[i + 1][0] - P[i][0], sz = P[i + 1][1] - P[i][1], l2 = sx * sx + sz * sz, t = l2 ? Math.max(0, Math.min(1, ((p[0] - P[i][0]) * sx + (p[1] - P[i][1]) * sz) / l2)) : 0;
+              var qx = P[i][0] + t * sx, qz = P[i][1] + t * sz, d = Math.hypot(p[0] - qx, p[1] - qz);
+              if (!best || d < best.d) best = { d: d, s: a[i] + t * Math.sqrt(l2), x: qx, z: qz };
+            }
+            return best;
+          }
+          function puntoEn(P, a, s) { var i = 1; while (i < P.length - 1 && a[i] < s) i++; var L = a[i] - a[i - 1] || 1, k = Math.max(0, Math.min(1, (s - a[i - 1]) / L)); return [P[i - 1][0] + (P[i][0] - P[i - 1][0]) * k, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * k]; }
+          function tramo(P, s0, s1) {
+            var a = acumular(P), inv = s0 > s1, lo = Math.min(s0, s1), hi = Math.max(s0, s1), r = [puntoEn(P, a, lo)];
+            for (var i = 0; i < P.length; i++) if (a[i] > lo + 1e-6 && a[i] < hi - 1e-6) r.push(P[i]);
+            r.push(puntoEn(P, a, hi)); return inv ? r.reverse() : r;
+          }
+          var av = poli('Avenida Pedro Aguirre Cerda'), ch = poli('Chuquicamata'), nar = puntoPorNombre('el narigon');
+          if (!av || !ch || !nar) return;
+          var a0 = cercano(av, [qLoco.x, qLoco.y]);
+          var extremo = ch[0][0] > ch[ch.length - 1][0] ? 0 : ch.length - 1, cE = ch[extremo], aJ = cercano(av, cE), sE = extremo === 0 ? 0 : acumular(ch)[ch.length - 1], nCh = cercano(ch, [nar.x, nar.y]);
+          var ruta = tramo(av, a0.s, aJ.s).concat([[cE[0], cE[1]]], tramo(ch, sE, nCh.s));
+          var R2 = [ruta[0]]; for (var i = 1; i < ruta.length; i++) if (Math.hypot(ruta[i][0] - R2[R2.length - 1][0], ruta[i][1] - R2[R2.length - 1][1]) > 0.02 * E) R2.push(ruta[i]);
+          var acR = acumular(R2), largoR = acR[acR.length - 1];
+          compC.rutaColectivo = { largoM: largoR / E, puntos: R2.length };
+
+          // cabina minima (cajas negras alrededor del asiento), en un contenedor que sigue al vehiculo (no a la mirada)
+          var cab = crear('a-entity', { visible: false });
+          function cj(w, h, d, x, y, z, col) { crear('a-box', { width: w * E, height: h * E, depth: d * E, position: (x * E) + ' ' + (y * E) + ' ' + (z * E), color: col || '#161616' }, cab); }
+          cj(2.0, 0.05, 3.4, 0, 1.55, 0.1);        // techo
+          cj(1.9, 0.26, 0.5, 0, 0.72, -1.3);        // tablero (bajo, para no tapar la calle)
+          cj(0.07, 0.75, 0.07, -0.93, 1.15, -1.0); cj(0.07, 0.75, 0.07, 0.93, 1.15, -1.0);   // parantes delanteros
+          cj(0.06, 0.5, 2.6, -0.98, 0.6, 0.1); cj(0.06, 0.5, 2.6, 0.98, 0.6, 0.1);            // puertas (parte baja)
+          cj(1.9, 0.9, 0.12, 0, 0.7, 1.3, '#26262B');   // respaldo del asiento de atras
+          var vel = (parseFloat(((location.search.match(/[?&]colectivovel=([0-9.]+)/) || [])[1])) || 11) * E;
+          var fundido = document.createElement('div'); fundido.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .4s;z-index:20';
+          var barra = document.createElement('div'); barra.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:80px;z-index:21;display:none;font:13px system-ui,sans-serif;background:rgba(20,20,20,.75);color:#FFE9A8;border-radius:6px;padding:6px 10px;text-align:center';
+          var txtBarra = document.createElement('div'); txtBarra.textContent = 'En el colectivo, rumbo a El Narigón. Mira alrededor con el mouse o el dedo.'; barra.appendChild(txtBarra);
+          var btn = document.createElement('button'); btn.textContent = '⏩ Llegar ahora'; btn.style.cssText = 'margin-top:5px;font:12px system-ui,sans-serif;padding:5px 12px;border-radius:6px;border:0;background:#FFD54A;color:#222;cursor:pointer'; barra.appendChild(btn);
+          document.body.appendChild(fundido); document.body.appendChild(barra);
+          var estado = null, sD = 0, hAct = 0, rot0 = 0, yBase = 0;
+          function normAng(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
+          function dirEn(s) { var p1 = puntoEn(R2, acR, Math.max(0, s - 1.5 * E)), p2 = puntoEn(R2, acR, Math.min(largoR, s + 1.5 * E)); return Math.atan2(-(p2[0] - p1[0]), -(p2[1] - p1[1])); }   // yaw de camara: 0 mira a -z
+          function colocar(s, suave, dtS) {
+            var th = dirEn(s); hAct = suave ? hAct + normAng(th - hAct) * Math.min(1, 3 * dtS) : th;
+            var c = puntoEn(R2, acR, s), nx = Math.cos(hAct), nz = -Math.sin(hAct);   // derecha del avance: (-dz, dx) con (dx,dz)=(-sin,-cos)
+            var vx = c[0] + nx * 1.8 * E, vz = c[1] + nz * 1.8 * E;
+            cab.object3D.position.set(vx, 0, vz); cab.object3D.rotation.y = hAct;
+            var asx = vx + nx * 0.4 * E + (-Math.sin(hAct)) * -0.2 * E, asz = vz + nz * 0.4 * E + (-Math.cos(hAct)) * -0.2 * E;
+            var cam = compC.camara.object3D; cam.position.set(asx, 1.25 * E, asz);
+            return th;
+          }
+          function yawMas(d) { var lc = compC.camara.components['look-controls']; if (lc) lc.yawObject.rotation.y += d; }
+          function iniciar() {
+            if (estado) return; estado = 'subiendo'; fundido.style.opacity = 1;
+            setTimeout(function () {
+              var cam = compC.camara; yBase = cam.object3D.position.y;
+              cam.setAttribute('wasd-controls', 'enabled', false);
+              sD = 0; hAct = dirEn(0); cab.setAttribute('visible', true); colocar(0, false, 0);
+              var lc = cam.components['look-controls']; if (lc) lc.yawObject.rotation.y = hAct;
+              barra.style.display = 'block'; balizaC.setAttribute('visible', false);
+              estado = 'viaje'; fundido.style.opacity = 0;
+            }, 450);
+          }
+          function bajar() {
+            if (estado !== 'viaje') return; estado = 'bajando'; fundido.style.opacity = 1;
+            setTimeout(function () {
+              var d = ruta_fin(), cam = compC.camara;
+              cam.object3D.position.set(d.x, yBase, d.z); cab.setAttribute('visible', false); barra.style.display = 'none';
+              var lc = cam.components['look-controls']; if (lc) lc.yawObject.rotation.y = Math.atan2(-(d.cx - d.x), -(d.cz - d.z));
+              cam.setAttribute('wasd-controls', 'enabled', true); balizaC.setAttribute('visible', true);
+              fundido.style.opacity = 0; estado = null;
+              mostrarDialogo('Colectivo', 'Llegaste a la calle Chuquicamata, frente a El Narigón. El CECOF queda ' + haciaTexto(d.cx - d.x, d.cz - d.z, E) + '.');
+            }, 450);
+          }
+          function ruta_fin() {
+            var f = R2[R2.length - 1], th = dirEn(largoR), nx = Math.cos(th), nz = -Math.sin(th), vc = VOLUMENES.cecof, x = f[0] + nx * 4.2 * E, z = f[1] + nz * 4.2 * E;
+            if (bloqueado(x, z)) { x = f[0] + nx * 1.8 * E; z = f[1] + nz * 1.8 * E; }
+            return { x: x, z: z, cx: vc.cx * E, cz: vc.cz * E };
+          }
+          btn.addEventListener('click', function (e) { e.stopPropagation(); bajar(); });
+          window.addEventListener('keydown', function (e) { if (e.key === 'Escape' && estado === 'viaje') bajar(); });
+          compC.pasoColectivo = function (dtMs) {
+            if (!estado) return false;
+            if (estado === 'viaje') {
+              var dtS = Math.min(dtMs || 16, 100) / 1000, v = vel * Math.max(0.12, Math.min(1, sD / (14 * E), (largoR - sD) / (22 * E)));
+              sD = Math.min(largoR, sD + v * dtS);
+              var antes = hAct; colocar(sD, true, dtS); yawMas(hAct - antes);
+              if (largoR - sD < 0.05 * E) bajar();
+            }
+            return true;
+          };
+          compC.iniciarColectivo = iniciar; compC.bajarColectivo = bajar;
+          // auto marcado: zona clicable invisible + rombo amarillo
+          var ea = estacionados[1];
+          var zonaC = crear('a-box', { width: 4.8 * E, height: 2.2 * E, depth: 2.2 * E, position: ea.x + ' ' + (1.1 * E) + ' ' + ea.z, rotation: '0 ' + (ea.rot * 180 / Math.PI) + ' 0', material: 'opacity: 0; transparent: true; depthWrite: false' });
+          hacerInteractivo(zonaC, function () { mostrarAviso('Subes al colectivo.'); iniciar(); });
+          var balizaC = crear('a-cone', { 'radius-bottom': 0, 'radius-top': 0.4 * E, height: 0.8 * E, 'segments-radial': 4, 'segments-height': 1, position: ea.x + ' ' + (3.4 * E) + ' ' + ea.z, color: '#FFD54A', material: 'shader: flat; color: #FFD54A' });
+          balizaC.setAttribute('animation__flota', 'property: object3D.position.y; from: ' + (3.2 * E) + '; to: ' + (3.7 * E) + '; dur: 900; dir: alternate; loop: true; easing: easeInOutSine');
+          balizaC.setAttribute('animation__gira', 'property: object3D.rotation.y; from: 0; to: 360; dur: 3000; loop: true; easing: linear');
+        })();
+
         this.colisiones = colisiones.slice();   // circulos: vehiculos y carrito (los edificios se resuelven con su poligono, ver resolverColisiones)
 
         // --- 10. BASURA Y RECICLAJE (iconos X rojos y tickets verdes del mapa de referencia): MISION SECUNDARIA ---
@@ -2154,7 +2528,7 @@
               g.addEventListener('click', function () {
                 if (basuraLlevada(miIdx)) return;
                 localStorage.setItem('norte-maps-basura-llevando-' + miIdx, '1');
-                sonarGolpe(); quitarMonton(); g.sceneEl.canvas.style.cursor = '';
+                if (!(archivoMuestra('recoger') && sonarMuestra(archivoMuestra('recoger'), posDe(g)))) sonarGolpe(); quitarMonton(); g.sceneEl.canvas.style.cursor = '';
                 window.dispatchEvent(new CustomEvent('norte-maps:basura'));
               });
             }
@@ -2179,7 +2553,7 @@
               g.object3D.scale.setScalar(1.12); setTimeout(function () { g.object3D.scale.setScalar(1); }, 120);   // pulso
               if (contarBasuraLlevando() === 0) return;
               depositarBasura();
-              localStorage.setItem('norte-maps-contenedor-usado-' + miC, '1'); pintarLuzC(); sonarCampana();
+              localStorage.setItem('norte-maps-contenedor-usado-' + miC, '1'); pintarLuzC(); if (!(archivoMuestra('depositar') && sonarMuestra(archivoMuestra('depositar'), posDe(g)))) sonarCampana();
             });
           } else {
             crear('a-cylinder', { radius: 0.25 * escala, height: 0.5 * escala, position: '0 ' + (0.25 * escala) + ' 0', color: '#3B8FA8', 'segments-radial': 10, 'segments-height': 1 }, g);
@@ -2215,7 +2589,9 @@
         if (el.getObject3D('territorio-ext')) aplicarTextura(el.getObject3D('territorio-ext'), texTerr, 6);
 
         // poligonos (metros reales desde el gimnasio): [x, z]
-        var POLI_HUMEDAL = [[6.7,245.4],[39.0,264.5],[74.3,295.3],[83.1,332.1],[61.1,368.8],[46.4,405.6],[-5.0,421.8],[-56.5,409.3],[-78.5,390.9],[-62.4,372.6],[-44.7,339.5],[-23.4,295.4]];
+        var POLI_HUMEDAL_ORIG = [[6.7,245.4],[39.0,264.5],[74.3,295.3],[83.1,332.1],[61.1,368.8],[46.4,405.6],[-5.0,421.8],[-56.5,409.3],[-78.5,390.9],[-62.4,372.6],[-44.7,339.5],[-23.4,295.4]];
+        // Humedal medido sobre la foto aerea (vegetacion oscura continua, 28 vertices): ?humedal=orig deja el poligono anterior.
+        var POLI_HUMEDAL = params.get('humedal') === 'orig' ? POLI_HUMEDAL_ORIG : [[-59.0,325.4],[-50.8,312.0],[-42.6,301.8],[-34.2,291.7],[-24.8,272.7],[-13.0,247.4],[-0.4,232.7],[12.0,234.3],[27.0,246.6],[43.6,263.0],[58.6,275.5],[71.0,287.2],[82.5,301.3],[85.9,313.0],[77.0,328.8],[64.7,347.2],[56.4,358.9],[49.7,371.4],[37.9,389.5],[24.5,410.0],[12.8,427.1],[0.4,423.9],[-12.2,401.1],[-29.7,383.9],[-56.9,378.6],[-78.2,375.1],[-80.0,363.5],[-69.5,343.7]];
         var POLI_PASTO = [[-161.0,50.7],[-106.6,81.5],[-106.6,118.3],[-138.2,126.4],[-201.4,118.3],[-185.2,87.5]];
         function polig(lista, k) { return lista.map(function (q) { return new THREE.Vector2(q[0] * escala * (k || 1), -q[1] * escala * (k || 1)); }); }
         function parche(lista, tex, tileReal, orden, k) {
@@ -2238,6 +2614,32 @@
         el.setObject3D('humedal-agua', parche(POLI_AGUA, textura('#2F5D6B', ['#3E7584', '#264D5A', '#5B8E9B'], 700, 8, 26, true), 10, -1.4));
         el.setObject3D('pasto-perritos', parche(POLI_PASTO, textura('#98A860', ['#86984F', '#A9B66E', '#B8A870', '#C2B27C'], 1200, 2, 5), 6, -1.5));
 
+        // PARTICION DE INSTANCIADOS ESTATICOS (3-dic): un InstancedMesh con frustumCulled=false se dibuja entero siempre; uno con frustumCulled=true usa UNA esfera
+        // que cubre todas sus instancias (en un barrio de 800 m eso es todo). Se reparte en sub-InstancedMesh por celda (CELDA_INST m reales, 250 por defecto tras medir; ?celdainst=N, ?instancias=entera
+        // lo desactiva) que comparten geometria y material, y cada uno con su propia esfera de recorte. Solo para cosas que NO se mueven (arboles, totora, arbustos,
+        // chimeneas, parabolicas); los vehiculos y personas quedan como estaban. El nombre base permite a las pruebas encontrarlos (nombre-cN).
+        var CELDA_INST = parseFloat(params.get('celdainst')) || 250;
+        function partirInst(im, nombre) {
+          if (params.get('instancias') === 'entera' || !im || !im.isInstancedMesh) return im;
+          var cs = CELDA_INST * escala, a = im.instanceMatrix.array, ic = im.instanceColor ? im.instanceColor.array : null, grupos = {};
+          for (var i = 0; i < im.count; i++) { var kk = Math.floor(a[i * 16 + 12] / cs) + ',' + Math.floor(a[i * 16 + 14] / cs); (grupos[kk] || (grupos[kk] = [])).push(i); }
+          var n = 0;
+          if (im.parent) im.parent.remove(im);
+          if (el.object3DMap[nombre] === im) delete el.object3DMap[nombre];
+          Object.keys(grupos).forEach(function (kk) {
+            var ids = grupos[kk], sub = new THREE.InstancedMesh(im.geometry, im.material, ids.length);
+            if (ic) sub.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(ids.length * 3), 3);
+            ids.forEach(function (id, j) {
+              sub.instanceMatrix.array.set(a.subarray(id * 16, id * 16 + 16), j * 16);
+              if (ic) sub.instanceColor.array.set(ic.subarray(id * 3, id * 3 + 3), j * 3);
+            });
+            sub.instanceMatrix.needsUpdate = true; if (ic) sub.instanceColor.needsUpdate = true;
+            sub.computeBoundingSphere(); sub.frustumCulled = true; sub.name = nombre + '-c' + (n++);
+            el.setObject3D(sub.name, sub); celdasNiebla.push(sub);
+          });
+          return im;
+        }
+
         // TOTORA: juncos delgados (conos de 4 caras), uno solo InstancedMesh. Los mas altos y densos hacia el agua.
         (function () {
           var N = 1100, minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
@@ -2253,6 +2655,7 @@
             intentos++;
             var X = minX + az() * (maxX - minX), Z = minZ + az() * (maxZ - minZ);
             if (!enPoli(X * escala, Z * escala, POLI_HUMEDAL)) continue;
+            if (holguraCalle(X * escala, Z * escala) < 0.8 * escala) continue;   // 3-dic (Jose): los juncos no van sobre la calle (Calama) ni pegados a su borde
             var h = (1.1 + az() * 1.0) * escala;
             e4.set((az() - 0.5) * 0.25, az() * 6.28, (az() - 0.5) * 0.25);
             q4.setFromEuler(e4);
@@ -2260,7 +2663,7 @@
             mesh.setMatrixAt(n, m4); mesh.setColorAt(n, col.set(verdes[Math.floor(az() * verdes.length)])); n++;
           }
           mesh.count = n; mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true;
-          el.object3D.add(mesh);
+          el.object3D.add(mesh); partirInst(mesh, 'totora');
         })();
 
         // --- 10a3. VIDA DEL BARRIO: colectivos y buses por las calles, perritos que caminan ---
@@ -2470,7 +2873,7 @@
         var self_limite = this.limiteTerr;
         if (nPers > 0) {
           var rp = rngK(777), homes = [];
-          [['Comida Rapida', 0], ['cancha de Rancagua', 0], ['el narigon', 0], ['huerta', 0], ['perritos callejeros', 0], ['gimnasio', 0], ['humedal', 0], ['perritos callejeros', 1]].forEach(function (nc, i) {
+          [['Comida Rapida', 0], ['el narigon', 0], ['huerta', 0], ['perritos callejeros', 0], ['gimnasio', 0], ['humedal', 0], ['perritos callejeros', 1]].forEach(function (nc, i) {   // (la de la cancha ahora es el portero)
             var q = puntoPorNombre(nc[0], nc[1]); if (!q) return;
             var ang = rp() * 6.283, h = sacarDeCasa(q.x + Math.cos(ang) * 3 * escala, q.y + Math.sin(ang) * 3 * escala);
             if (homes.length < nPers) homes.push({ x: h.x, z: h.z });
@@ -2542,7 +2945,71 @@
         this.personasInfo = { n: personasVagan.length, trisCadaUna: 72, conPelo: 84, melenasLargas: personasVagan.filter(function (q) { return q.melena >= 0; }).length, triangulos: personasVagan.length * 84 + personasVagan.filter(function (q) { return q.melena >= 0; }).length * 12 };
         this.personas = personasVagan;
 
+        // --- VECINOS QUE HABLAN, exterior (pedido de Jose, 2-dic; ?vecinos=no los quita): 1 junto a la puerta del CECOF + 1 por cada monton de basura ---
+        var vecinosInfo = [];
+        (function () {
+          if (/[?&]vecinos=no/.test(location.search)) return;
+          var E = escala, acc = { pos: [], nor: [], col: [] }, raizV = crear('a-entity', {});
+          var ropas = ['#B5473B', '#3E5C76', '#5B4B7A', '#2F4F3E', '#C9A66B', '#8A8D90'], pantsV = ['#23262B', '#33415C', '#4A3B2E'];
+          var pieles2 = ['#E1B592', '#C99A74', '#A87654', '#8A5A3C', '#EBC5A5'], pelos = ['#1B1512', '#2B1D14', '#4A3222', '#6B4A2F', '#9A7B4F', '#141414'];
+          function aspecto(i, largo) { return { rop: ropas[i % ropas.length], pant: pantsV[i % pantsV.length], piel: pieles2[(i * 3) % pieles2.length], pelo: pelos[(i * 5) % pelos.length], largo: largo, alto: 0.95 + (i % 3) * 0.05 }; }   // pelo largo = vecina (Jose, 2-dic)
+          function poner(x, z, fx, fz, i, nombre, textoFn) {
+            figuraVecino(acc, x, z, Math.atan2(-fz, fx), aspecto(i, nombre === 'Vecina'), E);
+            var zona = crear('a-box', { width: 0.9 * E, height: 2.1 * E, depth: 0.9 * E, position: x + ' ' + (1.05 * E) + ' ' + z, material: 'opacity: 0; transparent: true; depthWrite: false' }, raizV);
+            hacerInteractivo(zona, function () { mostrarDialogo(nombre, textoFn()); });
+            vecinosInfo.push({ nombre: nombre, x: x / E, z: z / E });
+          }
+          // (a) afuera del CECOF: junto a la puerta, mirando hacia donde se aparece al salir
+          var vc = VOLUMENES.cecof, pSal = { x: (vc.cx + vc.ux * (vc.largo / 2 + 2.6)) * E, z: (vc.cz + vc.uz * (vc.largo / 2 + 2.6)) * E };
+          var ofs = [[3.4, 3.0], [3.4, -3.0], [4.6, 2.4], [4.6, -2.4], [5.5, 0]];
+          for (var o = 0; o < ofs.length; o++) {
+            var nx = (vc.cx + vc.ux * (vc.largo / 2 + ofs[o][0]) + vc.vx * ofs[o][1]) * E, nz = (vc.cz + vc.uz * (vc.largo / 2 + ofs[o][0]) + vc.vz * ofs[o][1]) * E;
+            if (bloqueado(nx, nz)) continue;
+            poner(nx, nz, pSal.x - nx, pSal.z - nz, 0, 'Vecina', function () {
+              var f = relatosFaltan(), ll = contarLlevando();
+              if (f <= 0) return '¡Ya tienes todos los relatos! Anda al gimnasio: la película te está esperando.';
+              return 'No olvides traer los relatos: con los ' + TOTAL_FRAGMENTOS + ' te dan la entrada al evento del gimnasio. Te faltan ' + f + '.' + (ll > 0 ? ' Ya llevas ' + ll + ' en la mano: entrégalos en la radio, dentro del CECOF.' : '');
+            });
+            break;
+          }
+          // (b) una por cada monton de basura: a 25-40 m de el, a un costado de una calle, con una pista que dice hacia donde esta
+          var FRASES = ['Siempre dejan basura por la calle La Unión, cerca de los perritos', 'Creo que vi basura por la calle Chuquicamata', 'Vi bolsas de basura por la calle Isabel Rodas, cerca del gimnasio',
+                        'Dejaron basura por la pampa, hacia la calle Mamina', 'Creo que vi basura cerca del humedal, por la calle Calama'];
+          var rv = rngK(5151), ib = 0;
+          datos.reciclaje.forEach(function (r) {
+            if (r.tipo !== 'basural') return;
+            var idx = ib++, bq = aEscena(r.lon, r.lat), bx = bq.x, bz = bq.y, hecho = false;
+            for (var it = 0; it < 6000 && !hecho; it++) {
+              var rmin = (it < 3000 ? 25 : 15) * E, rmax = (it < 3000 ? 40 : it < 5000 ? 60 : 95) * E;
+              var sg = segsCalles[Math.floor(rv() * segsCalles.length)], tt = rv(), sx = sg[2] - sg[0], sz = sg[3] - sg[1], L = Math.hypot(sx, sz) || 1;
+              var lado = rv() < 0.5 ? 1 : -1, off = (sg[4] + (0.8 + rv() * 1.5) * E) * lado, hx = sg[0] + sx * tt - sz / L * off, hz = sg[1] + sz * tt + sx / L * off;
+              var d = Math.hypot(hx - bx, hz - bz);
+              if (d < rmin || d > rmax || !dentroTerritorio(hx, hz) || bloqueado(hx, hz) || holguraCalle(hx, hz) < 0.2 * E) continue;
+              if (vecinosInfo.some(function (q) { return Math.hypot(q.x * E - hx, q.z * E - hz) < 12 * E; })) continue;
+              hecho = true;
+              (function (hx, hz) {
+                poner(hx, hz, bx - hx, bz - hz, idx + 1, idx % 2 ? 'Vecino' : 'Vecina', function () {
+                  if (basuraLlevada(idx) || basuraDepositada(idx)) return '¡Ahí ya limpiaron! Gracias por ayudar a cuidar el barrio.';
+                  return (FRASES[idx] || 'Creo que vi basura por aquí cerca') + ', ' + haciaTexto(bx - hx, bz - hz, E) + '.';
+                });
+              })(hx, hz);
+            }
+          });
+          if (acc.pos.length) { var m = mallaVecinos(acc, 0x000000); m.name = 'vecinos-exterior'; raizV.object3D.add(m); }
+        })();
+        this.vecinosInfo = vecinosInfo;
+
         var self_colisiones = this.colisiones;
+        // --- BALIZA HACIA LA RADIO: rombo amarillo sobre la puerta del CECOF, visible mientras llevas cassettes (decidido por Jose, 2-dic) ---
+        (function () {
+          var vc = VOLUMENES.cecof; if (!vc || /[?&]baliza=no/.test(location.search)) return;
+          var bx = (vc.cx + vc.ux * (vc.largo / 2 + 1)) * escala, bz = (vc.cz + vc.uz * (vc.largo / 2 + 1)) * escala;
+          var bal = crear('a-cone', { 'radius-bottom': 0, 'radius-top': 0.45 * escala, height: 0.9 * escala, 'segments-radial': 4, 'segments-height': 1, position: bx + ' ' + (5.6 * escala) + ' ' + bz, color: '#FFD54A', material: 'shader: flat' });
+          bal.setAttribute('animation__flota', 'property: object3D.position.y; from: ' + (5.4 * escala) + '; to: ' + (5.9 * escala) + '; dur: 900; dir: alternate; loop: true; easing: easeInOutSine');
+          bal.setAttribute('animation__gira', 'property: object3D.rotation.y; from: 0; to: 360; dur: 3000; loop: true; easing: linear');
+          function pintarBalizaR() { bal.setAttribute('visible', contarLlevando() > 0 && tutEstado() === 'listo'); }
+          window.addEventListener('norte-maps:llevando-cambio', pintarBalizaR); window.addEventListener('norte-maps:tutorial', pintarBalizaR); pintarBalizaR();
+        })();
         // --- ALMACEN "EL NARIGON" (punto "el narigon"): casa-almacen con letrero, toldo a rayas, puerta, vitrina y cajones de fruta ---
         (function () {
           var v = VOLUMENES.almacen, a = v.ang * Math.PI / 180;
@@ -2602,6 +3069,7 @@
           cajasColision.push({ cx: cx, cz: cz, ux: Math.cos(a), uz: Math.sin(a), vx: -Math.sin(a), vz: Math.cos(a), hx: hx, hz: hz });
         })();
 
+        var this_puertaCancha = null;
         // --- MULTICANCHA (punto "cancha de Rancagua") y CARRITO DE COMIDA RAPIDA (punto "Comida Rapida") ---
         (function () {
           var v = VOLUMENES.multicancha;
@@ -2625,9 +3093,70 @@
             crear('a-box', { width: 0.12 * escala, height: 2.1 * escala, depth: 0.12 * escala, position: x + ' ' + (1.05 * escala) + ' ' + (1.5 * escala), color: '#E8E8E8' }, cancha);
             crear('a-box', { width: 0.12 * escala, height: 0.12 * escala, depth: 3.1 * escala, position: x + ' ' + (2.1 * escala) + ' 0', color: '#E8E8E8' }, cancha);
           });
-          [-1, 1].forEach(function (s) {
-            crear('a-box', { width: L, height: 0.9 * escala, depth: 0.08 * escala, position: '0 ' + (0.45 * escala) + ' ' + (s * (A / 2 + 0.1 * escala)), color: '#5A6670' }, cancha);
-          });
+          // REJA AZUL de la multicancha (Jose, 2-dic: en la foto es una malla azul alta; el recinto tiene una pared invisible salvo por la puerta de ingreso).
+          // Postes y travesanos azules fusionados en UNA malla + paneles de malla (textura con transparencia). La puerta (2,4 m) queda en el lado largo mas
+          // cercano a una calle. La colision (pared invisible) deja libre solo ese hueco. ?reja=no quita reja y colision (como antes).
+          if (!/[?&]reja=no/.test(location.search)) {
+            var E = escala, HR = 3.6, GP = 2.4, lado = (function () {   // +1 / -1: lado largo (z local) que lleva la puerta = el mas cercano a una calle
+              var mejor = [Infinity, 1];
+              [1, -1].forEach(function (sg) {
+                var px = (v.cx + sg * (v.ancho / 2) * v.vx) * E, pz = (v.cz + sg * (v.ancho / 2) * v.vz) * E;
+                segsCalles.forEach(function (sgm) {
+                  var sx = sgm[2] - sgm[0], sz = sgm[3] - sgm[1], l2 = sx * sx + sz * sz, tt = l2 ? Math.max(0, Math.min(1, ((px - sgm[0]) * sx + (pz - sgm[1]) * sz) / l2)) : 0;
+                  var d = Math.hypot(px - sgm[0] - tt * sx, pz - sgm[1] - tt * sz); if (d < mejor[0]) mejor = [d, sg];
+                });
+              });
+              return mejor[1];
+            })();
+            var ap = [], an = [], ac = [], cB = new THREE.Color('#2A4FB0');
+            function cajaR(w, hh, d, x, y, z) {
+              var g = new THREE.BoxGeometry(w * E, hh * E, d * E).toNonIndexed(); g.translate(x * E, y * E, z * E);
+              var pa = g.attributes.position.array, na = g.attributes.normal.array;
+              for (var i = 0; i < pa.length; i++) { ap.push(pa[i]); an.push(na[i]); } for (var j = 0; j < pa.length / 3; j++) ac.push(cB.r, cB.g, cB.b);
+            }
+            var hl = v.largo / 2, ha = v.ancho / 2, paneles = [];
+            // lados largos (a lo largo de x local), en z = +-ha. El lado con puerta se parte en dos tramos.
+            [1, -1].forEach(function (sg) {
+              var tramos = sg === lado ? [[-hl, -GP / 2], [GP / 2, hl]] : [[-hl, hl]];
+              tramos.forEach(function (tr) {
+                var n = Math.max(1, Math.round((tr[1] - tr[0]) / 3)), pasoR = (tr[1] - tr[0]) / n;
+                for (var k = 0; k <= n; k++) cajaR(0.1, HR, 0.1, tr[0] + k * pasoR, HR / 2, sg * ha);
+                cajaR(tr[1] - tr[0], 0.06, 0.06, (tr[0] + tr[1]) / 2, HR, sg * ha); cajaR(tr[1] - tr[0], 0.05, 0.05, (tr[0] + tr[1]) / 2, HR * 0.5, sg * ha);
+                paneles.push({ len: tr[1] - tr[0], x: (tr[0] + tr[1]) / 2, z: sg * ha, ry: 0 });
+              });
+            });
+            // fondos (a lo largo de z local), en x = +-hl
+            [1, -1].forEach(function (sg) {
+              var n = Math.round(v.ancho / 2.67);
+              for (var k = 1; k < n; k++) cajaR(0.1, HR, 0.1, sg * hl, HR / 2, -ha + k * v.ancho / n);
+              cajaR(0.06, 0.06, v.ancho, sg * hl, HR, 0); cajaR(0.05, 0.05, v.ancho, sg * hl, HR * 0.5, 0);
+              paneles.push({ len: v.ancho, x: sg * hl, z: 0, ry: 90 });
+            });
+            // postes de las dos esquinas del lado de la puerta tambien llevan travesano en la puerta (dintel)
+            cajaR(GP, 0.06, 0.06, 0, HR, lado * ha);
+            var gR = new THREE.BufferGeometry(); gR.setAttribute('position', new THREE.Float32BufferAttribute(ap, 3)); gR.setAttribute('normal', new THREE.Float32BufferAttribute(an, 3)); gR.setAttribute('color', new THREE.Float32BufferAttribute(ac, 3));
+            var mR = new THREE.Mesh(gR, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 })); mR.name = 'reja-multicancha';
+            var rR = crear('a-entity', {}, cancha); rR.object3D.add(mR);
+            // malla: cuadricula fina con transparencia (alphaTest: no ordena ni mezcla, barata)
+            var cvM = document.createElement('canvas'); cvM.width = 64; cvM.height = 64; var gM = cvM.getContext('2d');
+            gM.strokeStyle = '#7C9BE0'; gM.lineWidth = 3; gM.beginPath(); gM.moveTo(0, 0); gM.lineTo(64, 64); gM.moveTo(64, 0); gM.lineTo(0, 64); gM.stroke();
+            var texM = new THREE.CanvasTexture(cvM); texM.wrapS = texM.wrapT = THREE.RepeatWrapping; if (THREE.SRGBColorSpace) texM.colorSpace = THREE.SRGBColorSpace;
+            paneles.forEach(function (pn) {
+              var tx = texM.clone(); tx.needsUpdate = true; tx.repeat.set(pn.len / 0.12, (HR - 0.1) / 0.12);
+              var pl = new THREE.Mesh(new THREE.PlaneGeometry(pn.len * E, (HR - 0.1) * E), new THREE.MeshBasicMaterial({ map: tx, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, depthWrite: false }));
+              pl.position.set(pn.x * E, (HR - 0.1) / 2 * E, pn.z * E); pl.rotation.y = pn.ry * Math.PI / 180; rR.object3D.add(pl);
+            });
+            // PARED INVISIBLE: tramos de colision (rectangulos orientados) alrededor del recinto, salvo la puerta
+            function paredCol(lx, lz, hx2, hz2) {   // lx, lz: centro en el sistema local de la cancha (m reales); hx2, hz2: medios lados
+              cajasColision.push({ cx: (v.cx + lx * v.ux + lz * v.vx) * E, cz: (v.cz + lx * v.uz + lz * v.vz) * E, ux: v.ux, uz: v.uz, vx: v.vx, vz: v.vz, hx: hx2 * E, hz: hz2 * E });
+            }
+            [1, -1].forEach(function (sg) {
+              if (sg === lado) { var m2 = (hl - GP / 2) / 2; paredCol(-(GP / 2 + m2), sg * ha, m2, 0.05); paredCol(GP / 2 + m2, sg * ha, m2, 0.05); }
+              else paredCol(0, sg * ha, hl, 0.05);
+              paredCol(sg * hl, 0, 0.05, ha);
+            });
+            this_puertaCancha = { lado: lado, ancho: GP };
+          }
           // PELOTA (interaccion decidida por Jose): ver componente 'pelota-juego'. Una esfera blanca con 6 parches oscuros (para que se
           // note que rueda). Clic = patada alejandose de la camara; caminar hacia ella tambien la empuja; entrar a un arco = gol.
           var pelota = crear('a-entity', { 'pelota-juego': 'largo: ' + L + '; ancho: ' + A + '; esc: ' + escala }, cancha);
@@ -2642,6 +3171,14 @@
           var esfera = crear('a-sphere', { radius: 0.22 * escala, color: '#ffffff', 'segments-width': 16, 'segments-height': 12 }, pelota);
           esfera.addEventListener('loaded', function () { var mm = esfera.getObject3D('mesh'); if (mm) { mm.material.map = texP; mm.material.needsUpdate = true; } });
           hacerInteractivo(esfera, function () { var pj = pelota.components['pelota-juego']; if (pj) pj.patearDesdeCamara(); });
+          // PORTERO (idea de Jose, 2-dic): una persona en el arco del extremo +x que se desplaza de lado a lado y ataja con el cuerpo. Sigue la pelota con retraso y con un
+          // error al azar en cada tiro (por eso a veces se equivoca y es gol); el otro arco queda libre. ?portero=no lo quita. Vel., error y alcance: ver 'portero' abajo.
+          if (!/[?&]portero=no/.test(location.search)) {
+            var Eg = escala, acP = { pos: [], nor: [], col: [] };
+            figuraVecino(acP, 0, 0, Math.PI, { rop: '#D8B21E', pant: '#1B1B1B', piel: '#C99A74', pelo: '#2B1D14', largo: false, alto: 1.02, rombo: false }, Eg);
+            var entP = crear('a-entity', { position: (L / 2 - 0.9 * Eg) + ' 0 0' }, cancha); var mP = mallaVecinos(acP, 0x000000); mP.name = 'portero'; entP.object3D.add(mP);
+            pelota.portero = { ent: entP, x: L / 2 - 0.9 * Eg, z: 0, sx: 1, lim: 1.15 * Eg, vel: 3.2 * Eg, periodo: 2.6, fase: Math.random() * 6.28, rx: 0.35 * Eg, rz: 0.45 * Eg, err: 0 };
+          }
         })();
 
         (function () {
@@ -2773,6 +3310,7 @@
           var vg = VOLUMENES.gimnasio, vc = VOLUMENES.cecof; if (!vg || !vc) return;
           var cx0 = ((vg.cx - vg.ux * vg.largo / 2) + (vc.cx - vc.ux * vc.largo / 2)) / 2 * escala, cz0 = ((vg.cz - vg.uz * vg.largo / 2) + (vc.cz - vc.uz * vc.largo / 2)) / 2 * escala;
           var tx = vg.vx, tz = vg.vz, ryJ = Math.atan2(-tz, tx);                  // eje local x = a lo largo del muro trasero
+          var RJ_MIN = (function () { var v = parseFloat(new URLSearchParams(location.search).get('juegos2dist')); return isNaN(v) ? 16 : v; })();   // 2-dic: mas atras (en la foto estan mas alejados del gimnasio); antes 4 (quedaba a ~10 m del punto medio de las caras traseras)
           function libre(cx, cz) {
             for (var lx = -7.2; lx <= 7.21; lx += 1.2) for (var lz = -4.2; lz <= 4.21; lz += 1.4) {
               var wx = cx + (lx * tx + lz * (-tz)) * escala, wz = cz + (lx * tz + lz * tx) * escala;
@@ -2783,7 +3321,7 @@
             return true;
           }
           var elegido = null;
-          for (var rJ = 4; rJ <= 70 && !elegido; rJ += 1) {
+          for (var rJ = RJ_MIN; rJ <= 70 && !elegido; rJ += 1) {
             var angs = []; for (var k = 0; k < 24; k++) angs.push(k * 15);
             angs.sort(function (a, b) { var fa = Math.min(Math.abs(a - 90), 360 - Math.abs(a - 90)), fb = Math.min(Math.abs(b - 90), 360 - Math.abs(b - 90)); return fa - fb; });   // 90 grados = justo hacia atras (-u)
             for (var ia = 0; ia < angs.length && !elegido; ia++) {
@@ -2920,7 +3458,28 @@
         // casi cubiertas por vegetacion oscura FUERA del poligono del territorio. Aproximado: el detector por
         // color puede equivocarse en sombras. Se dibujan con InstancedMesh (2 llamadas de dibujo en total).
         var ARBOLES_BORDE = [[-291.4,-169.4],[132.7,-168.7],[141.3,-168.8],[155.8,-170.8],[168.6,-170.0],[177.3,-172.4],[290.0,-171.9],[-362.3,-161.3],[58.7,-163.1],[121.6,-160.0],[132.6,-163.4],[159.2,-163.5],[176.0,-163.5],[182.1,-160.2],[-310.9,-154.1],[63.0,-151.4],[77.6,-151.0],[96.3,-152.2],[103.6,-151.1],[141.1,-151.0],[150.8,-153.9],[183.7,-154.5],[59.3,-146.1],[68.8,-143.7],[155.7,-143.4],[192.4,-145.1],[203.4,-144.3],[236.4,-144.4],[247.0,-146.2],[-236.9,-137.3],[70.8,-133.8],[76.4,-134.1],[192.6,-135.1],[199.8,-137.4],[209.4,-133.4],[218.3,-134.3],[230.3,-133.5],[-248.5,-127.0],[52.1,-125.3],[103.2,-125.5],[132.7,-125.0],[138.2,-124.6],[147.2,-127.3],[202.5,-124.8],[210.1,-124.7],[219.8,-127.5],[227.6,-128.1],[235.4,-128.2],[-255.8,-115.4],[50.5,-119.7],[89.5,-117.6],[104.5,-118.9],[114.2,-116.3],[148.9,-118.1],[182.4,-116.0],[199.9,-117.8],[212.3,-119.4],[220.6,-115.8],[229.0,-116.5],[235.5,-118.1],[-267.0,-107.2],[60.0,-109.1],[71.9,-107.4],[107.1,-109.1],[140.2,-107.9],[184.2,-109.9],[201.5,-110.5],[210.3,-106.8],[221.6,-108.4],[237.2,-109.7],[-276.1,-100.9],[18.0,-98.4],[60.3,-98.8],[70.9,-99.2],[105.7,-99.0],[130.8,-99.2],[139.3,-100.2],[150.3,-99.3],[165.8,-98.2],[176.2,-99.8],[-285.2,-90.9],[24.5,-90.5],[69.5,-89.9],[79.2,-90.0],[95.5,-90.6],[167.8,-89.9],[-380.8,-80.7],[36.0,-81.6],[80.6,-80.4],[87.4,-82.3],[94.7,-81.0],[168.6,-82.6],[176.4,-81.5],[79.5,-75.1],[88.6,-73.3],[96.9,-74.0],[105.5,-72.4],[123.2,-72.7],[164.6,-75.2],[95.9,-64.2],[103.7,-64.0],[114.4,-66.9],[122.5,-66.0],[164.8,-66.5],[-372.1,-57.2],[-363.8,-57.8],[166.6,-56.6],[176.0,-55.6],[-381.2,-45.2],[-373.5,-47.4],[139.3,-47.6],[165.0,-45.8],[175.0,-49.3],[167.2,-40.2],[175.8,-39.1],[175.9,-27.6],[203.4,-30.0],[212.2,-29.0],[219.1,-31.2],[228.9,-29.3],[301.0,-27.6],[273.1,-12.7],[-307.8,-5.1],[-275.9,6.2],[-317.8,13.2],[-317.7,25.3],[-292.4,23.3],[262.6,22.4],[274.7,22.7],[283.5,25.1],[-300.2,31.3],[283.5,32.1],[-398.0,40.5],[-307.3,41.2],[218.8,58.5],[429.7,111.9],[431.2,119.3],[423.8,130.5],[-399.8,138.4],[412.8,139.8],[-396.4,146.0],[403.9,154.0],[398.3,163.4],[387.8,173.0],[379.2,191.3],[370.8,197.9],[362.0,207.6],[361.0,216.5],[351.2,226.2],[343.1,234.3],[335.5,244.1],[332.4,251.5],[325.4,263.2],[318.5,270.4],[191.2,280.3],[43.1,288.3],[70.8,288.6],[307.9,289.7],[34.1,296.3],[300.8,295.3],[24.9,307.1],[68.0,307.1],[79.6,305.3],[289.4,306.7],[292.2,312.7],[52.2,323.5],[61.1,322.5],[68.4,323.6],[282.9,321.2],[271.6,333.4],[18.3,341.6],[-11.5,350.7],[45.6,351.9],[264.8,347.6],[-25.6,357.3],[-17.6,360.6],[44.4,356.9],[254.2,360.3],[-2.2,367.9],[7.8,365.9],[246.9,365.2],[-2.4,375.7],[6.3,374.2],[26.2,377.3],[1.0,383.4],[7.9,384.2],[26.3,385.0],[239.4,384.3],[6.2,394.7],[15.5,394.4],[228.7,395.5],[220.1,403.1],[218.8,411.6],[210.0,421.3],[-238.6,427.6],[201.1,428.4],[194.5,445.2],[185.6,456.2],[174.0,465.0],[-275.8,471.7],[176.2,472.0],[168.7,481.9],[-265.9,492.3],[156.1,491.8]];
+        var _yoBosque = this;
         (function () {
+          // 2-dic (Jose): los arboles que quedan mas alla de la primera linea de arboles no se pueden alcanzar y solo se ven en la niebla; no se dibujan.
+          // Se conservan los que estan a <= 45 m reales de la zona recorrible (contorno + corredores a los puntos); ?bosque=todo los deja todos (como antes).
+          if (params.get('bosque') !== 'todo') {
+            var PB = _yoBosque.limiteTerr, XB = _yoBosque.extensiones || [], TOPEB = (usarLimiteNuevo ? 60 : 45) * escala;
+            var dSegB = function (px, pz, ax, az, bx, bz) { var sx = bx - ax, sz = bz - az, l2 = sx * sx + sz * sz, tt = l2 ? Math.max(0, Math.min(1, ((px - ax) * sx + (pz - az) * sz) / l2)) : 0; return Math.hypot(px - ax - tt * sx, pz - az - tt * sz); };
+            var dPoliB = function (px, pz, P) {
+              var dn = false, m = Infinity;
+              for (var a = 0, b = P.length - 1; a < P.length; b = a++) { if ((P[a][1] > pz) !== (P[b][1] > pz) && px < (P[b][0] - P[a][0]) * (pz - P[a][1]) / (P[b][1] - P[a][1]) + P[a][0]) dn = !dn; m = Math.min(m, dSegB(px, pz, P[b][0], P[b][1], P[a][0], P[a][1])); }
+              return dn ? 0 : m;
+            };
+            ARBOLES_BORDE = ARBOLES_BORDE.filter(function (q) {
+              var x = q[0] * escala, z = q[1] * escala, m = dPoliB(x, z, PB);
+              for (var i = 0; i < XB.length && m > TOPEB; i++) m = Math.min(m, dPoliB(x, z, XB[i]));
+              return m <= TOPEB;
+            });
+          }
+          // CORREA DE ARBOLES (idea de Jose, 3-dic): una hilera de arboles pegada al borde nuevo (norte, humedal y este) y vegetacion dentro de las dos bahias rellenadas.
+          // Posiciones precalculadas con semilla fija; el filtro siguiente descarta las que caen en el agua o sobre una calle.
+          var ARB_NUEVOS = [[233.8, 1.2], [215.5, -0.2], [206.1, 2.4], [186.6, 1.2], [170.7, 1.2], [157.4, 0.4], [149.4, -9.1], [143.5, -20.1], [134.5, -38.0], [121.7, -52.6], [100.0, -67.4], [72.2, -81.3], [58.6, -91.5], [46.2, -95.9], [38.2, -103.5], [27.4, -110.5], [9.6, -124.5], [-3.8, -132.9], [-19.3, -145.5], [-28.4, -150.3], [-45.4, -157.2], [-58.4, -158.6], [-84.8, -153.0], [-96.6, -150.8], [-105.2, -145.7], [-122.7, -139.8], [-130.5, -132.8], [-139.7, -126.8], [-151.0, -121.5], [-169.1, -114.0], [-180.0, -116.5], [-192.5, -116.7], [-213.0, -113.1], [-221.5, -108.1], [-240.8, -100.8], [-248.0, -90.0], [-255.2, -76.3], [-263.9, -63.5], [-110.3, 457.7], [-99.4, 453.0], [-89.5, 449.8], [-73.6, 448.7], [-63.8, 446.3], [-51.4, 445.3], [-42.2, 441.5], [-27.8, 439.8], [-13.5, 435.7], [-0.6, 434.0], [3.3, 435.0], [19.6, 431.1], [34.4, 408.9], [41.2, 402.2], [55.8, 379.9], [58.5, 369.1], [66.2, 359.6], [75.3, 347.9], [88.6, 323.7], [91.8, 314.6], [116.1, 316.7], [263.4, 360.4], [292.4, 366.0], [306.9, 347.8], [315.5, 334.7], [320.3, 326.0], [326.1, 321.3], [338.7, 306.8], [340.8, 298.8], [351.7, 290.0], [359.7, 279.4], [362.6, 272.3], [373.1, 259.1], [375.3, 253.0], [384.8, 246.2], [390.1, 235.7], [400.5, 224.8], [405.0, 217.1], [413.4, 204.7], [420.2, 194.7], [432.5, 181.4], [437.7, 171.9], [444.2, 165.2], [450.9, 157.4], [464.6, 136.7], [474.5, 122.8], [482.1, 118.0], [488.6, 108.9], [488.7, 94.2], [471.4, 84.5], [448.3, 64.2], [435.1, 56.7], [420.8, 54.0], [409.3, 55.2], [397.3, 56.9], [379.9, 60.6], [370.8, 62.8], [358.4, 66.0], [342.5, 66.4], [329.9, 68.6], [323.3, 69.5], [304.8, 74.3], [297.0, 75.3], [280.4, 79.0], [276.9, 73.0], [275.5, 68.5], [267.4, 53.6], [264.2, 46.1], [255.5, 31.1], [250.2, 23.4], [244.8, 11.2], [179.8, 274.4], [177.5, 285.3], [188.6, 258.9], [190.6, 273.8], [184.2, 284.6], [198.6, 240.2], [195.1, 250.4], [195.2, 257.6], [197.0, 272.6], [210.3, 263.8], [220.8, 252.1], [202.7, 106.4], [210.3, 68.6], [210.9, 84.8], [209.4, 95.4], [207.8, 106.6], [211.9, 117.5], [214.8, 134.2], [224.7, 46.5], [225.9, 51.3], [223.5, 67.0], [222.1, 77.7], [225.6, 89.9], [228.8, 105.6], [227.9, 120.2], [223.6, 131.7], [237.3, 21.1], [238.7, 30.3], [237.8, 39.5], [239.5, 52.1], [237.1, 66.6], [239.3, 78.3], [235.6, 93.3], [235.6, 109.3], [246.6, 45.3], [251.0, 52.4], [247.6, 71.1], [248.0, 83.7], [249.1, 90.1], [250.7, 103.4], [262.5, 65.7], [260.8, 79.2], [270.9, 82.4]];
+          if (usarLimiteNuevo) ARBOLES_BORDE = ARBOLES_BORDE.concat(ARB_NUEVOS);
           ARBOLES_BORDE = ARBOLES_BORDE.filter(function (q) { return !enPoli(q[0] * escala, q[1] * escala, POLI_AGUA) && holguraCalle(q[0] * escala, q[1] * escala) > 2.4 * escala; });   // ni en el agua ni sobre/junto a una calle   // ningun arbol dentro del agua
           var n = ARBOLES_BORDE.length; if (!n) return;
           var geoTronco = new THREE.CylinderGeometry(0.2 * escala, 0.25 * escala, 2.2 * escala, 5, 1, DETALLES >= 1); geoTronco.translate(0, 1.1 * escala, 0);
@@ -3171,6 +3730,7 @@
           }
           this.arbolesInst = listaArboles.length;
         }
+        ['chimeneas', 'parabolicas', 'arbustos-inst', 'arboles-inst-0', 'arboles-inst-1', 'arboles-inst-2', 'arboles-redondos', 'arboles-cipres'].forEach(function (nm) { partirInst(el.getObject3D(nm), nm); });
 
         // --- 10b. Minimapa: vista cenital fija del barrio, para ubicarse en contexto ---
         // Proyecta territorio/calles/puntos a coordenadas 2D (reusando aEscena) y los
@@ -3203,7 +3763,7 @@
               r.forEach(function (p, i) { var q = proyMini(p.x, p.y); if (i === 0) ctxMini.moveTo(q.x, q.y); else ctxMini.lineTo(q.x, q.y); });
               ctxMini.closePath(); ctxMini.fill();
             });
-            ctxMini.strokeStyle = '#9C9C94'; ctxMini.lineWidth = 1.2;
+            ctxMini.strokeStyle = '#9C9C94'; ctxMini.lineWidth = 1.7;
             callesMini.forEach(function (c) {
               ctxMini.beginPath();
               c.forEach(function (p, i) { var q = proyMini(p.x, p.y); if (i === 0) ctxMini.moveTo(q.x, q.y); else ctxMini.lineTo(q.x, q.y); });
@@ -3212,7 +3772,7 @@
             puntosMini.forEach(function (p) {
               var q = proyMini(p.x, p.y);
               ctxMini.beginPath(); ctxMini.fillStyle = p.audio ? '#3B8FA8' : '#E8743B';
-              ctxMini.arc(q.x, q.y, 2.3, 0, Math.PI * 2); ctxMini.fill();
+              ctxMini.arc(q.x, q.y, 3.2, 0, Math.PI * 2); ctxMini.fill();
             });
             var cam = document.querySelector('[camera]');
             if (cam) {
@@ -3222,7 +3782,7 @@
               ctxMini.save();
               ctxMini.translate(q.x, q.y); ctxMini.rotate(-yaw);
               ctxMini.fillStyle = '#C8553D';
-              ctxMini.beginPath(); ctxMini.moveTo(0, -5); ctxMini.lineTo(3.5, 4); ctxMini.lineTo(-3.5, 4); ctxMini.closePath();
+              ctxMini.beginPath(); ctxMini.moveTo(0, -7); ctxMini.lineTo(5, 6); ctxMini.lineTo(-5, 6); ctxMini.closePath();
               ctxMini.fill();
               ctxMini.restore();
             }
@@ -3434,7 +3994,8 @@
       // (no hace falta redibujar en cada cuadro); la colision, en cambio, se revisa siempre.
       tick: function (t, dt) {
         if (!this.camara) return;
-        if (AVANCE.x || AVANCE.y) {   // caminar con el joystick: adelante/atras y lateral, relativo a hacia donde mira la camara
+        var enViajeC = this.pasoColectivo ? this.pasoColectivo(dt) : false;   // viaje en colectivo: la camara la mueve el viaje, no el teclado ni el joystick
+        if (!enViajeC && (AVANCE.x || AVANCE.y)) {   // caminar con el joystick: adelante/atras y lateral, relativo a hacia donde mira la camara
           var camT = this.camara, dirT = this._dirT || (this._dirT = new THREE.Vector3());
           camT.object3D.getWorldDirection(dirT); dirT.y = 0;   // getWorldDirection apunta hacia atras de la camara
           if (dirT.lengthSq() > 1e-6) {
@@ -3446,10 +4007,17 @@
             camT.object3D.position.z += (fz * AVANCE.y + fx * AVANCE.x) * velT;
           }
         }
-        this.resolverColisiones();
+        if (!enViajeC) this.resolverColisiones();
         this.actualizarZona();
         actualizarAmbiente(this.camara.object3D.position.x);
         this.actualizarNiebla(Math.min(dt || 16, 100));
+        if (this.celdasNiebla && this.celdasNiebla.length && !this._sinCulling) {
+          var cpN = this.camara.object3D.position, fgN = this.el.sceneEl.object3D.fog, limN = fgN ? fgN.far * 1.03 : 1e9, lstN = this.celdasNiebla;
+          for (var cn = 0; cn < lstN.length; cn++) {
+            var mN = lstN[cn], bsN = mN.isInstancedMesh ? mN.boundingSphere : mN.geometry.boundingSphere;
+            if (bsN) mN.visible = Math.hypot(cpN.x - bsN.center.x, cpN.z - bsN.center.z) - bsN.radius <= limN;
+          }
+        }
         if (this.vida) this.vida(Math.min(dt || 16, 100));   // vehiculos
         this.contador++;
         if (this.contador % 15) return;
@@ -3471,8 +4039,8 @@
   <!-- top:56px: justo debajo del contador de relatos (que ocupa la esquina superior
        derecha), para no toparse ni con ese contador ni con el boton del documental
        (que esta abajo a la derecha). -->
-  <canvas id="minimapa" width="150" height="150"
-    style="position:fixed; right:12px; top:56px; z-index:10; border-radius:8px; opacity:0.6;
+  <canvas id="minimapa" width="210" height="210"
+    style="position:fixed; right:12px; top:56px; z-index:10; border-radius:8px; opacity:0.75;
            border:1px solid rgba(0,0,0,0.2); background:transparent;"></canvas>
 
   <!-- Contador de recoleccion: cuantos "cassettes" ya se sacaron del mapa.
@@ -3482,6 +4050,10 @@
   <div id="contador-recoleccion"
     style="position:fixed; right:12px; top:12px; z-index:10; font:13px system-ui, sans-serif;
            padding:6px 12px; border-radius:6px; background:rgba(255,255,255,0.85); color:#222;"></div>
+
+  <div id="objetivo"
+    style="position:fixed; left:50%; transform:translateX(-50%); top:46px; z-index:10; font:13px system-ui, sans-serif; max-width:52vw; text-align:center;
+           padding:5px 12px; border-radius:6px; background:rgba(20,20,20,0.7); color:#FFE9A8; pointer-events:none; display:none;"></div>
 
   <!-- Reiniciar: borra lo recolectado en ESTE navegador y recarga (no habia forma de
        volver a empezar sin abrir la consola). Pide confirmacion antes de borrar. -->
@@ -3498,6 +4070,7 @@
   </div>
 
   <div id="aviso"></div>
+  <div id="dialogo" title="Toca para cerrar"></div>
 
   <!-- Reproductor portatil: aparece solo si llevas algun cassette en la mano; reproduce su audio (nunca el video) -->
   <div id="reproductor" style="display:none;">
@@ -3547,6 +4120,7 @@
       <audio id="audio-cecof" src="activos/cecof.mp3" preload="auto"></audio>
       <audio id="audio-comida-rapida" src="activos/comida-rapida.mp3" preload="auto"></audio>
       <audio id="audio-perritos" src="activos/perritos.mp3" preload="auto"></audio>
+      <audio id="audio-casas" src="activos/casas.mp3" preload="auto"></audio>
       <audio id="audio-cancha" src="activos/cancha.mp3" preload="auto"></audio>
       <audio id="audio-locomocion" src="activos/locomocion.mp3" preload="auto"></audio>
       <audio id="audio-huerta" src="activos/huerta.mp3" preload="auto"></audio>
