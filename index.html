@@ -53,7 +53,7 @@
                background: rgba(255,255,255,0.96); color: #1b1b1b; padding: 10px 16px 11px; border-radius: 14px; font: 15px/1.38 system-ui, sans-serif; box-shadow: 0 4px 18px rgba(0,0,0,0.35); cursor: pointer; }
     #dialogo b { display: block; font-size: 12px; letter-spacing: 0.03em; color: #0B6A80; margin-bottom: 2px; }
     @media (max-width: 520px) { #contador-recoleccion .txt-largo { display: none; } }
-    @media (max-height: 480px) { #minimapa { width: 140px; height: 140px; } #joy { width: 104px; height: 104px; bottom: 58px; } .ctl-btn { width: 54px; height: 48px; font-size: 38px; } }
+    @media (max-height: 480px) { #joy { width: 104px; height: 104px; bottom: 58px; } .ctl-btn { width: 54px; height: 48px; font-size: 38px; } }
   </style>
 
   <script>
@@ -389,7 +389,7 @@
       function cargar(id) {
         if (!id || cache[id] !== undefined) return;
         cache[id] = null;
-        fetch('activos/transcripciones/' + id + '.json?v=20261129').then(function (r) { return r.ok ? r.json() : null; })
+        fetch('activos/transcripciones/' + id + '.json?v=20261203').then(function (r) { return r.ok ? r.json() : null; })
           .then(function (j) { if (j && j.segmentos) cache[id] = j.segmentos; }).catch(function () {});
       }
       function ver(texto) {
@@ -3765,10 +3765,23 @@
           terrMini.concat.apply(terrMini, extMini).forEach(function (p) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); });
           var margenMini = (maxX - minX) * 0.08;
           minX -= margenMini; maxX += margenMini; minY -= margenMini; maxY += margenMini;
-          var W = canvasMini.width, H = canvasMini.height;
-          var escalaMini = Math.min(W / (maxX - minX), H / (maxY - minY));
+          // La caja toma la FORMA del territorio (3-dic, aviso de Jose: la caja crecia pero el dibujo quedaba chico, con franja vacia): el lado largo mide
+          // 240 px CSS (150 en pantallas bajas, como un telefono horizontal) y el corto se ajusta; el bitmap usa la densidad de pixeles del aparato (hasta x2).
+          var W = 210, H = 210, dprMini = 1, escalaMini = 1;
+          function ajustarMini() {
+            var largo = innerHeight < 480 ? 150 : 240, asp = (maxX - minX) / (maxY - minY);
+            W = asp >= 1 ? largo : Math.round(largo * asp); H = asp >= 1 ? Math.round(largo / asp) : largo;
+            dprMini = Math.min(2, window.devicePixelRatio || 1);
+            canvasMini.width = Math.round(W * dprMini); canvasMini.height = Math.round(H * dprMini);
+            canvasMini.style.width = W + 'px'; canvasMini.style.height = H + 'px';
+            escalaMini = Math.min(W / (maxX - minX), H / (maxY - minY));
+          }
+          ajustarMini();
+          window.addEventListener('resize', function () { ajustarMini(); if (self0.dibujarMinimapa) self0.dibujarMinimapa(); });
           function proyMini(x, y) { return { x: (x - minX) * escalaMini, y: (y - minY) * escalaMini }; }
+          var self0 = this;
           this.dibujarMinimapa = function () {
+            ctxMini.setTransform(dprMini, 0, 0, dprMini, 0, 0);
             ctxMini.clearRect(0, 0, W, H);
             ctxMini.beginPath();
             terrMini.forEach(function (p, i) { var q = proyMini(p.x, p.y); if (i === 0) ctxMini.moveTo(q.x, q.y); else ctxMini.lineTo(q.x, q.y); });
@@ -3779,7 +3792,7 @@
               r.forEach(function (p, i) { var q = proyMini(p.x, p.y); if (i === 0) ctxMini.moveTo(q.x, q.y); else ctxMini.lineTo(q.x, q.y); });
               ctxMini.closePath(); ctxMini.fill();
             });
-            ctxMini.strokeStyle = '#9C9C94'; ctxMini.lineWidth = 1.7;
+            ctxMini.strokeStyle = '#9C9C94'; ctxMini.lineWidth = 2;
             callesMini.forEach(function (c) {
               ctxMini.beginPath();
               c.forEach(function (p, i) { var q = proyMini(p.x, p.y); if (i === 0) ctxMini.moveTo(q.x, q.y); else ctxMini.lineTo(q.x, q.y); });
@@ -3788,7 +3801,7 @@
             puntosMini.forEach(function (p) {
               var q = proyMini(p.x, p.y);
               ctxMini.beginPath(); ctxMini.fillStyle = p.audio ? '#3B8FA8' : '#E8743B';
-              ctxMini.arc(q.x, q.y, 3.2, 0, Math.PI * 2); ctxMini.fill();
+              ctxMini.arc(q.x, q.y, 4, 0, Math.PI * 2); ctxMini.fill();
             });
             var cam = document.querySelector('[camera]');
             if (cam) {
@@ -3798,7 +3811,7 @@
               ctxMini.save();
               ctxMini.translate(q.x, q.y); ctxMini.rotate(-yaw);
               ctxMini.fillStyle = '#C8553D';
-              ctxMini.beginPath(); ctxMini.moveTo(0, -7); ctxMini.lineTo(5, 6); ctxMini.lineTo(-5, 6); ctxMini.closePath();
+              ctxMini.beginPath(); ctxMini.moveTo(0, -9); ctxMini.lineTo(6.5, 8); ctxMini.lineTo(-6.5, 8); ctxMini.closePath();
               ctxMini.fill();
               ctxMini.restore();
             }

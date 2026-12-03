@@ -46,7 +46,7 @@ NorteMapps es una cartografía narrativa navegable de «La Norte Maps», proyect
 | `activos/mural/mural-completo recortado.jpg` | Recorte de la foto anterior, sin el suelo ni la pared superior; es el que se ve en la escena | Lo recorté yo (corte exacto desde la fila 375, sin cambiar la escala) | Igual que la foto original |
 | `activos/ambiente-avenida.mp3` | Sonido ambiente de una avenida, que se oye en la calle y se corta dentro de las salas | Lo grabé yo con mi celular Huawei (el archivo me llegó como `WhatsApp Audio 2026-12-02 at 13.58.32`); el agente lo convirtió a MP3 mono (0,8 MB) y lo preparó para repetirse sin salto | Obra mía, sin material de terceros |
 | `activos/norte-maps-datos.js` | Puntos, calles y territorio | Google My Maps de la Cooperativa; edificios © colaboradores de OpenStreetMap | Edificios: ODbL. Puntos, calles y territorio: de la Cooperativa de Relatos, de la que soy integrante (uso autorizado) |
-| `activos/transcripciones/*.json` (8 de los 9 relatos; falta «casas»), más `radio.txt` y `radio.vtt` | Subtítulos y transcripción de los relatos | Texto corregido a mano por mí; los tiempos, palabra por palabra, los calculó el agente con faster-whisper (modelo `small`) y un script propio de alineación (`herramientas/subtitulos/`, fuera del repo) | El texto es el relato de la Cooperativa (uso autorizado). Whisper (OpenAI): código con licencia MIT; el modelo `small` usado a través de faster-whisper está publicado con licencia MIT (conversión de Systran) a partir de `openai/whisper-small` (Apache-2.0), según sus fichas en Hugging Face (consultadas el 18-nov-2026). Los textos del repo son los que corregí a mano, no la salida directa del modelo |
+| `activos/transcripciones/*.json` (los 9 relatos), más `radio.txt` y `radio.vtt` | Subtítulos y transcripción de los relatos | Texto corregido a mano por mí; los tiempos, palabra por palabra, los calculó el agente con faster-whisper (modelo `small`) y un script propio de alineación (`herramientas/subtitulos/`, fuera del repo) | El texto es el relato de la Cooperativa (uso autorizado). Whisper (OpenAI): código con licencia MIT; el modelo `small` usado a través de faster-whisper está publicado con licencia MIT (conversión de Systran) a partir de `openai/whisper-small` (Apache-2.0), según sus fichas en Hugging Face (consultadas el 18-nov-2026). Los textos del repo son los que corregí a mano, no la salida directa del modelo |
 | Sonidos de las interacciones (fruta, ladridos, papas, cosecha, pelota) | Se oyen al tocar los lugares del barrio | Generados por código en el navegador (Web Audio); no hay archivos | Sin material de terceros |
 | Imágenes de referencia (capturas de calle y fotogramas del documental «Norte Flow») | Las usé para darle forma a casas, rejas, el CECOF, el gimnasio, el jardín infantil y los patios | Material de terceros; las miré, pero no están en el repo ni en la escena | No se redistribuyen |
 | Videoclip «NORTE FLOW» | Se abre desde la pantalla de la cancha | Escuela Documentales de Barrio, YouTube: https://youtu.be/nb0cvkEZ2zg?t=567 (desde 9:27) | Se incrusta desde YouTube, no se aloja aquí |
@@ -82,7 +82,7 @@ NorteMapps es una cartografía narrativa navegable de «La Norte Maps», proyect
 - **Pantalla completa de toda la página**, porque con la de A-Frame el video quedaba oculto.
 - **Cambios respecto de la Solemne 1**:
   - Prometí 2 a 4 unidades narrativas; el prototipo tiene 8 relatos más el documental y el videoclip.
-  - Prometí texto, imagen y audio; el texto alternativo se implementó como **subtítulos y transcripción**: generados con Whisper y **corregidos por mí**. Hoy 8 de los 9 relatos están subtitulados (botón CC; falta «casas»); algunos pasajes dudosos faltan por revisar de oído (sección 7).
+  - Prometí texto, imagen y audio; el texto alternativo se implementó como **subtítulos y transcripción**: generados con Whisper y **corregidos por mí**. Hoy los 9 relatos están subtitulados (botón CC); algunos pasajes dudosos faltan por revisar de oído (sección 7).
   - Prometí computador como dispositivo principal; se agregó control táctil para teléfono.
   - El hito de «primera prueba de usuario» estaba comprometido para el 21-oct en la Solemne 1. Esa fecha se desplazó: las pruebas en teléfono se hicieron el 4 de noviembre y las del computador el 28 de octubre.
 
@@ -147,7 +147,7 @@ Qué se probó y por quién:
 | Interacciones con los lugares (fruta, papas, perritos, huerta, pelota) | Probado: clic, estados y mensajes de cada una | No probado en el Android |
 | Entender el objetivo (recolectar cassettes y volver a la radio) | Probado el tutorial y el cartel, pero no la comprensión de alguien nuevo | Tablet (jugadora de 10 años): no entendió bien el objetivo, aunque estaban los carteles |
 | Mirar moviendo el teléfono (giroscopio) | No aplica en el computador | iPhone: funciona, lo notó el usuario. Huawei: no comprobado |
-| Subtítulos de los 8 relatos | Probado el código con una simulación (sin audio real); los textos cubren hasta el final de cada audio | Funciona y se ve mejor sincronizado (29-nov); los pasajes dudosos faltan por oír (sección 7) |
+| Subtítulos de los 9 relatos (el de «casas» se sumó el 3-dic) | Probado el código con una simulación (sin audio real); los textos cubren hasta el final de cada audio | Funciona y se ve mejor sincronizado (29-nov); los pasajes dudosos faltan por oír (sección 7) |
 | Gimnasio nuevo (mural, rayado, arcos, aros, puertas) | Probado: la puerta de entrada se toca desde 6 m y lleva afuera; mural y arcos se miraron en capturas | No probado |
 | Segundo parque de juegos, detalles de patio, postes | Mirados en capturas, sin cosas dentro de casas ni sobre la calle | No probado |
 | Versión actual completa (`50f635b`) | Regresión: zonas, interacciones y puerta del gimnasio igual que antes | iPhone (otro usuario): la recorrió, con lo que cuenta arriba. Huawei: no probada todavía |
@@ -182,6 +182,7 @@ Todo lo de esta ronda está **solo probado por el asistente en el computador** (
 | Casas leídas de la foto (190) | Probado: se miró en capturas aéreas y encima de la foto; en el punto de medición suman ≈ 700 triángulos | No probado |
 | Juncos sobre la calle Calama | Corregido: había 64 juncos sobre calles (62 en Calama, 2 en Iquique); ahora hay 0 sobre la calzada | No probado |
 | Sonidos de basura | Solo se comprobó que cargan | No probado |
+| Minimapa | Medido y visto en captura: la caja toma la forma del territorio (240 × 180 px) y el dibujo la llena; antes ocupaba ≈ 60 % de la caja cuadrada | No probado en el teléfono |
 | Al sacar un cassette se oye solo | Probado que el reproductor apunta a ese relato; el sonido real no se oyó | No probado (en el iPhone el navegador podría bloquearlo) |
 | Vecinos que hablan, exposición del gimnasio, reja azul y portero de la multicancha, minimapa más grande | Probados en el computador: textos y estados de los vecinos, colisión de la reja, tiros atajados o gol, capturas de la exposición | No probado |
 | Rendimiento | En el centro del barrio: 178 llamadas y ≈ 35.600 triángulos; en el interior de las manzanas nuevas, el peor de 6 puntos × 8 direcciones fue 40.499 triángulos y 222 llamadas. Es en Edge sin tarjeta gráfica y **no** mide fluidez | No medido |
@@ -189,7 +190,6 @@ Todo lo de esta ronda está **solo probado por el asistente en el computador** (
 Fallas que encontré o me señalaron, y su ajuste:
 - **Juncos sobre la calle Calama (lo vi yo al probar):** el humedal nuevo, medido sobre la foto, pasa por la calle. Ajuste: la totora respeta 0,8 m del borde de la calzada.
 - **Casas de la foto y del juego no coincidían (lo vi yo al comparar con una captura satelital):** había muchas menos casas en el juego que en la foto. Ajuste: las 190 casas aproximadas de arriba.
-- **El relato «casas» no tiene subtítulos todavía:** falta que yo revise de oído el texto; el borrador automático tiene errores claros. No se publica hasta corregirlo.
 
 ## 6 · Uso de IA
 
@@ -211,13 +211,13 @@ Fallas que encontré o me señalaron, y su ajuste:
   - **Decidir qué cambia en cada versión**, subiendo y construyendo de forma gradual, y qué se publica y cuándo se hace cada commit y push.
   - **Las decisiones de territorio y recorrido de la tercera ronda:** que el humedal, el campamento y la avenida entren completos, la pared invisible a 8 m, el trayecto del colectivo (de Locomoción por la avenida hasta la calle que llega a El Narigón), grabar yo mismo los sonidos de la misión de basura (una grabación vocal), probarlos y que los relatos no se corten; subí la velocidad del colectivo y pedí un conductor; además noté la diferencia entre las casas de la foto satelital y las del juego, y que los juncos estaban sobre la calle.
   - **Probar cada versión en el PC y en el teléfono**, porque se comportan distinto en los dos sistemas, y señalar lo que se veía mal.
-  - **Corregir las transcripciones:** los subtítulos los generó Whisper y necesitan corrección manual; corregí a mano los textos de 8 de los 9 relatos (falta «casas»).
+  - **Corregir las transcripciones:** los subtítulos los generó Whisper y necesitan corrección manual; corregí a mano los textos de los 9 relatos.
 - **Qué hizo la IA**: El código lo escribió el agente a partir de mis indicaciones y mis decisiones.
 - **Poder explicar y modificar el proyecto en vivo**: el proyecto se hizo con un agente de código y es mucho más largo que los ejercicios de clase, que son puntuales y apuntan a situaciones muy concretas. Por eso `index.html` está lleno de comentarios que explican cada parte; ahí me apoyo para entender la extensión del código y para ubicar lo que quiero explicar o modificar.
 
 ## 7 · Pendientes para el examen
 
-Lo que ya cerré desde la Solemne 2: subtítulos de 8 de los 9 relatos, audio ambiente, sonido posicional de las interacciones con los lugares, interacciones menores, límite del mapa y niebla con la recolección, relato «casas» en lugar del duplicado de los perritos, exposición en el gimnasio, colectivo desde Locomoción y territorio ampliado (todo esto último solo probado en el computador, ver sección 5).
+Lo que ya cerré desde la Solemne 2: subtítulos de los 9 relatos, audio ambiente, sonido posicional de las interacciones con los lugares, interacciones menores, límite del mapa y niebla con la recolección, relato «casas» en lugar del duplicado de los perritos, exposición en el gimnasio, colectivo desde Locomoción y territorio ampliado (todo esto último solo probado en el computador, ver sección 5).
 
 Lo que queda, en el orden en que pienso abordarlo:
 
@@ -230,7 +230,7 @@ Lo que queda, en el orden en que pienso abordarlo:
 - Revisar y poblar las zonas de exploración que hoy no tienen nada.
 - Pintar el nombre de cada calle en el suelo, como en las fotos de referencia. Queda en pausa.
 - Detalles de las fotos que faltan: el jardín infantil con techo de zinc a dos aguas y la reja verde, el ala lila y la reja negra del CECOF, y la malla de cierre del gimnasio.
-- Subtítulos: oír de nuevo los pasajes dudosos (la cancha, «chanchar» en comida rápida, «entrenamiento de boxeo» en el gimnasio y dos puntos de locomoción) y corregir el texto de «casas» (hay un informe con los pasajes a oír).
+- Subtítulos: oír de nuevo los pasajes dudosos (la cancha, «chanchar» en comida rápida, «entrenamiento de boxeo» en el gimnasio y dos puntos de locomoción) y comprobar de oído la sincronía de «casas»: el texto es mío, pero tres pasajes (0:24–0:30, 0:50–0:53 y 1:00) tienen tiempos estimados, porque la transcripción automática no oyó esa voz.
 - Reducir el peso de los relatos (33,3 MB): ya preparé versiones comprimidas de los primeros, pero falta escucharlas, elegir una y reemplazar los archivos; «casas» (7,1 MB) aún no tiene versión comprimida.
 - Probar la versión actual en el Huawei, el iPhone y la tablet: colectivo, relatos en cola, sonidos de basura, territorio nuevo y casas nuevas.
 - Decidir si se trazan los pasajes interiores de la foto (Tierra Amarilla, Visviri, Aguas Blancas, Pasaje Chañihuin) y si se aumenta la densidad de casas arriba a la izquierda.
