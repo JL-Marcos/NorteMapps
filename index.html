@@ -2413,8 +2413,31 @@
             if (dd < mejorL) { mejorL = dd; dirL = [sx / Math.sqrt(l2), sz / Math.sqrt(l2)]; }
           });
           if (dirL) {
+            // Resguardo (3-dic, aviso de Jose: que los estacionados no interrumpan los cruces): la fila se desplaza a lo largo de la avenida hasta que ninguna esquina
+            // de ningun auto quede a menos de 3,4 m reales del eje de CUALQUIER calle (carril 2,2 + media anchura 0,9 + 0,3 de aire). Con los datos actuales no hace falta
+            // desplazarla (queda en 0); si el mapa cambia, la corre sola.
+            function distACalle(px, pz) {
+              var m = Infinity;
+              segsCalles.forEach(function (sg) {
+                var sx = sg[2] - sg[0], sz = sg[3] - sg[1], l2 = sx * sx + sz * sz, tt = l2 ? Math.max(0, Math.min(1, ((px - sg[0]) * sx + (pz - sg[1]) * sz) / l2)) : 0;
+                m = Math.min(m, Math.hypot(px - sg[0] - tt * sx, pz - sg[1] - tt * sz));
+              });
+              return m;
+            }
+            function posFila(a, d) { return { x: qLoco.x + (dirL[0] * (a + d) + (-dirL[1]) * 7.2) * escala, z: qLoco.y + (dirL[1] * (a + d) + dirL[0] * 7.2) * escala }; }
+            function filaLibre(d) {
+              return [-7, 0, 7].every(function (a) {
+                var c0 = posFila(a, d);
+                return [[2.2, 0.9], [2.2, -0.9], [-2.2, 0.9], [-2.2, -0.9]].every(function (k) {
+                  return distACalle(c0.x + (dirL[0] * k[0] + (-dirL[1]) * k[1]) * escala, c0.z + (dirL[1] * k[0] + dirL[0] * k[1]) * escala) >= 3.4 * escala;
+                });
+              });
+            }
+            var despFila = 0, probar = [0]; for (var dd = 1.5; dd <= 45; dd += 1.5) probar.push(dd, -dd);
+            for (var pi = 0; pi < probar.length; pi++) if (filaLibre(probar[pi])) { despFila = probar[pi]; break; }
+            window.NM_DESP_FILA = despFila;
             [-7, 0, 7].forEach(function (a) {   // metros a lo largo de la avenida, junto al punto
-              var ex = qLoco.x + (dirL[0] * a + (-dirL[1]) * 7.2) * escala, ez = qLoco.y + (dirL[1] * a + dirL[0] * 7.2) * escala;
+              var ps = posFila(a, despFila), ex = ps.x, ez = ps.z;
               estacionados.push({ x: ex, z: ez, rot: -Math.atan2(dirL[1], dirL[0]) });
               colisiones.push({ x: ex, z: ez, radio: 1.8 * escala });
             });
@@ -2774,7 +2797,7 @@
           var rt = rutas[ic % rutas.length];
           colectivos.push({ ruta: rt, s: azC() * rt.largo, dir: azC() < 0.5 ? 1 : -1, vel: (5 + azC() * 3) * escala, parado: false });
         }
-        estacionados.forEach(function (e) { colectivos.push({ parado: true, x: e.x, z: e.z, rot: e.rot }); });
+        estacionados.forEach(function (e) { colectivos.push({ parado: true, x: e.x, z: e.z, rot: e.rot, px: e.x, pz: e.z, yw: e.rot }); });
         var qRueda = new THREE.Quaternion();
         function dibujarColectivo(i, c) {
           ponerParte(imCuerpo, i, 0, 0.65, 0, 4.4, 0.75, 1.8);
@@ -2791,8 +2814,12 @@
               frenoVehiculo(c, dt);
               c.s += c.dir * c.vel * c.freno * dt / 1000;
               if (c.s > c.ruta.largo) { c.s = c.ruta.largo; c.dir = -1; } else if (c.s < 0) { c.s = 0; c.dir = 1; }
-              var pr = enRuta(c.ruta, c.s), lado = 2.2 * escala * c.dir;   // por la derecha de su sentido de marcha
-              vPos.set(pr.x + (-pr.dz) * lado * Math.sign(c.dir), 0, pr.z + pr.dx * lado * Math.sign(c.dir));
+              // Carril: SIEMPRE por la derecha de su sentido de marcha (3-dic, aviso de Jose: se atravesaban). Antes el signo del sentido se aplicaba dos veces
+              // (dir y Math.sign(dir)) y se cancelaba, asi que los que iban y venian por la misma calle compartian carril y se cruzaban de frente. Al llegar al
+              // extremo de la ruta y dar la vuelta, el desplazamiento lateral cambia de lado de forma gradual (0,45 s) en vez de saltar 4,4 m.
+              var pr = enRuta(c.ruta, c.s), objLado = 2.2 * escala * c.dir;
+              c.lado = c.lado === undefined ? objLado : c.lado + (objLado - c.lado) * Math.min(1, dt / 450);
+              vPos.set(pr.x + (-pr.dz) * c.lado, 0, pr.z + pr.dx * c.lado);
               c.yw = -Math.atan2(pr.dz * c.dir, pr.dx * c.dir); c.px = vPos.x; c.pz = vPos.z;
               vQuat.setFromAxisAngle(EJE_Y, c.yw);
             }
@@ -2821,8 +2848,9 @@
           frenoVehiculo(busEstado, dt);
           busEstado.s += busEstado.dir * busEstado.vel * busEstado.freno * dt / 1000;
           if (busEstado.s > rutaBus.largo) { busEstado.s = rutaBus.largo; busEstado.dir = -1; } else if (busEstado.s < 0) { busEstado.s = 0; busEstado.dir = 1; }
-          var pr = enRuta(rutaBus, busEstado.s), lado = 2.6 * escala * busEstado.dir;
-          bus.object3D.position.set(pr.x + (-pr.dz) * lado * Math.sign(busEstado.dir), 0, pr.z + pr.dx * lado * Math.sign(busEstado.dir));
+          var pr = enRuta(rutaBus, busEstado.s), objLadoB = 2.6 * escala * busEstado.dir;   // mismo arreglo de carril que los colectivos
+          busEstado.lado = busEstado.lado === undefined ? objLadoB : busEstado.lado + (objLadoB - busEstado.lado) * Math.min(1, dt / 450);
+          bus.object3D.position.set(pr.x + (-pr.dz) * busEstado.lado, 0, pr.z + pr.dx * busEstado.lado);
           bus.object3D.rotation.y = -Math.atan2(pr.dz * busEstado.dir, pr.dx * busEstado.dir);
           busEstado.yw = bus.object3D.rotation.y; busEstado.px = bus.object3D.position.x; busEstado.pz = bus.object3D.position.z;
         }
@@ -2842,19 +2870,20 @@
         var nBocinas = 0, nChoques = 0;
         function tratoConVehiculo(v, hx, hz, p, E) {
           if (v.px === undefined) return;
+          var quieto = !!v.parado;   // estacionado: solo empuja (sin frenar ni bocina)
           var fx = Math.cos(v.yw), fz = -Math.sin(v.yw), gx = Math.sin(v.yw), gz = Math.cos(v.yw);
           var dx = p.x - v.px, dz = p.z - v.pz;
           if (Math.abs(dx) > 14 * E || Math.abs(dz) > 14 * E) return;
           var lx = dx * fx + dz * fz, lz = dx * gx + dz * gz, ex = hx * E + 0.45 * E, ez = hz * E + 0.45 * E;
           var ahora = performance.now(), bocina = false;
-          if (Math.abs(lz) < ez + 0.6 * E && lx > 0 && lx < ex + 6 * E) {   // delante, en su carril: frena
+          if (!quieto && Math.abs(lz) < ez + 0.6 * E && lx > 0 && lx < ex + 6 * E) {   // delante, en su carril: frena
             v.frenoObj = 0; if (lx < ex + 2.5 * E) bocina = true;
           }
           if (Math.abs(lx) < ex && Math.abs(lz) < ez) {   // contacto: se empuja a la cara mas cercana
             var pen1 = ex - Math.abs(lx), pen2 = ez - Math.abs(lz);
             if (pen1 < pen2) lx = (lx < 0 ? -1 : 1) * ex; else lz = (lz < 0 ? -1 : 1) * ez;
             p.x = v.px + lx * fx + lz * gx; p.z = v.pz + lx * fz + lz * gz;
-            bocina = true; nChoques++;
+            bocina = !quieto; nChoques++;
           }
           if (bocina && ahora - (v.ultBocina || -1e9) > 4000) { v.ultBocina = ahora; nBocinas++; sonidoBarrio('bocina', { x: v.px, y: 1.1 * E, z: v.pz }); }
         }
@@ -2862,11 +2891,68 @@
           if (!COLISION_AUTOS) return;
           var p = this.camara.object3D.position; if (p.x > 200) return;
           var E = escala;
-          for (var i = 0; i < colectivos.length; i++) { var c = colectivos[i]; if (!c.parado) tratoConVehiculo(c, 2.2, 0.9, p, E); }
+          for (var i = 0; i < colectivos.length; i++) tratoConVehiculo(colectivos[i], 2.2, 0.9, p, E);
           if (bus) tratoConVehiculo(busEstado, 5, 1.25, p, E);
           if (autoRadio) tratoConVehiculo(autoRadio, 2.1, 0.95, p, E);
         };
-        window.NM_AUTOS = { colisiones: function () { return { bocinas: nBocinas, choques: nChoques }; } };
+        function todosVehiculos() {   // {v, hx, hz, parado, id} de todo lo que ocupa calle
+          var L = [];
+          colectivos.forEach(function (c, i) { L.push({ v: c, hx: 2.2, hz: 0.9, parado: !!c.parado, id: i, tipo: c.parado ? 'estacionado' : 'colectivo' }); });
+          if (bus) L.push({ v: busEstado, hx: 5, hz: 1.25, parado: false, id: 100, tipo: 'bus' });
+          if (autoRadio) L.push({ v: autoRadio, hx: 2.1, hz: 0.95, parado: false, id: 101, tipo: 'auto' });
+          return L;
+        }
+        function rectOri(v, hx, hz, E, mg) {
+          var c = Math.cos(v.yw), s2 = -Math.sin(v.yw), gx = Math.sin(v.yw), gz = Math.cos(v.yw), a = hx * E + mg, b = hz * E + mg;
+          return [[v.px - a * c - b * gx, v.pz - a * s2 - b * gz], [v.px + a * c - b * gx, v.pz + a * s2 - b * gz], [v.px + a * c + b * gx, v.pz + a * s2 + b * gz], [v.px - a * c + b * gx, v.pz - a * s2 + b * gz]];
+        }
+        function solapaOri(p, q) {
+          var ej = [];
+          [p, q].forEach(function (r) { for (var i = 0; i < 2; i++) { var e = [r[i + 1][0] - r[i][0], r[i + 1][1] - r[i][1]], m = Math.hypot(e[0], e[1]); ej.push([-e[1] / m, e[0] / m]); } });
+          for (var k = 0; k < 4; k++) {
+            var a1 = p.map(function (v) { return v[0] * ej[k][0] + v[1] * ej[k][1]; }), b1 = q.map(function (v) { return v[0] * ej[k][0] + v[1] * ej[k][1]; });
+            if (Math.max.apply(null, a1) < Math.min.apply(null, b1) || Math.max.apply(null, b1) < Math.min.apply(null, a1)) return false;
+          }
+          return true;
+        }
+        // Frenado entre vehiculos: cada uno que circula frena si hay otro vehiculo (estacionado o en marcha) delante en su carril a menos de 4 m entre defensas.
+        // Mismo sentido: el de atras cede siempre. En cruces o de frente: cede el de numero mayor (estacionados y colectivos antes que el bus y el auto), asi no se
+        // traban de a pares. Si un vehiculo lleva mas de 4 s frenado por otro, pasa 2,5 s sin frenar (red de seguridad contra bloqueos; en las pruebas no se usa).
+        // tp: milisegundos hacia adelante en que se predice la posicion de B con su velocidad actual (0 = donde esta ahora). La zona de frenado de A es 3 m + lo que
+        // recorre en 0,6 s a su velocidad actual (a 8 m/s: ~8 m), porque frenar toma ~0,35 s y el otro puede estar cruzandose.
+        function bloquea(A, B, E, tp) {
+          var v = A.v, w = B.v, bx = w.px + (w.ux || 0) * tp, bz = w.pz + (w.uz || 0) * tp, dx = bx - v.px, dz = bz - v.pz; if (Math.abs(dx) > 18 * E || Math.abs(dz) > 18 * E) return false;
+          var lx = dx * Math.cos(v.yw) + dz * -Math.sin(v.yw), lz = dx * Math.sin(v.yw) + dz * Math.cos(v.yw); if (lx <= 0) return false;
+          var dyaw = w.yw - v.yw, cd = Math.abs(Math.cos(dyaw)), sd = Math.abs(Math.sin(dyaw));
+          var rx = (B.hx * cd + B.hz * sd) * E, rz = (B.hx * sd + B.hz * cd) * E, vA = Math.hypot(v.ux || 0, v.uz || 0) * 1000;   // unidades/s
+          return lx - rx - A.hx * E <= 3 * E + vA * 0.6 && Math.abs(lz) <= A.hz * E + rz + 0.3 * E;
+        }
+        function bloqueaAlgun(A, B, E) { return bloquea(A, B, E, 0) || bloquea(A, B, E, 600); }
+        function frenarPorVehiculos(dt) {
+          var L = todosVehiculos(), E = escala, ahora = performance.now(), i, j;
+          for (i = 0; i < L.length; i++) { var vv = L[i].v; if (vv.px === undefined) continue; if (vv.ppx !== undefined && dt > 0) { vv.ux = (vv.px - vv.ppx) / dt; vv.uz = (vv.pz - vv.ppz) / dt; } vv.ppx = vv.px; vv.ppz = vv.pz; }
+          for (i = 0; i < L.length; i++) {
+            var A = L[i]; if (A.parado) continue; var v = A.v; if (v.px === undefined) continue;
+            if (v.libreHasta && ahora < v.libreHasta) continue;
+            var bloq = false;
+            for (j = 0; j < L.length && !bloq; j++) {
+              if (j === i) continue; var B = L[j]; if (B.v.px === undefined) continue;
+              if (bloqueaAlgun(A, B, E) && (B.parado || !bloqueaAlgun(B, A, E) || A.id > B.id)) bloq = true;   // si se ven los dos (frente a frente, cruce en diagonal) cede el de numero mayor
+            }
+            if (bloq) { v.frenoObj = 0; v.espV = (v.espV || 0) + dt; if (!SIN_RED_BLOQUEO && v.espV > 4000) { v.libreHasta = ahora + 2500; v.espV = 0; } } else v.espV = 0;
+          }
+        }
+        var SIN_RED_BLOQUEO = /[?&]sinredbloqueo=1/.test(location.search), FRENO_ENTRE = !/[?&]esquivar=no/.test(location.search);
+        var diagSolapes = {};   // solo para pruebas: pares que se atraviesan, por tipo
+        function contarSolapes() {
+          var L = todosVehiculos(), E = escala;
+          for (var i = 0; i < L.length; i++) for (var j = i + 1; j < L.length; j++) {
+            var A = L[i], B = L[j]; if (A.v.px === undefined || B.v.px === undefined) continue;
+            if (Math.abs(A.v.px - B.v.px) > 12 * E || Math.abs(A.v.pz - B.v.pz) > 12 * E) continue;
+            if (solapaOri(rectOri(A.v, A.hx, A.hz, E, 0), rectOri(B.v, B.hx, B.hz, E, 0))) { var k = A.tipo + '+' + B.tipo; diagSolapes[k] = (diagSolapes[k] || 0) + 1; if (window.NM_DIAG_POS && window.NM_DIAG_POS.length < 14) window.NM_DIAG_POS.push([k, Math.round(A.v.px / E), Math.round(A.v.pz / E), Math.round(((A.v.yw - B.v.yw) * 57.3 % 360 + 360) % 360), A.v.freno === undefined ? 1 : +A.v.freno.toFixed(2), B.v.freno === undefined ? 1 : +B.v.freno.toFixed(2), A.v.dir, B.v.dir]); }
+          }
+        }
+        window.NM_AUTOS = { diag: function () { return diagSolapes; }, contar: contarSolapes, colisiones: function () { return { bocinas: nBocinas, choques: nChoques }; }, rutas: rutas, estacionados: estacionados, colectivos: colectivos, bus: function () { return busEstado; } };
 
         // --- EL AUTO DE LA MAQUETA 5 (pedido de Jose, 3-dic): un auto con aleron que recorre TODAS las calles y lleva la radio encendida ---
         // El audio (activos/maqueta5-auto.mp3) son los primeros 30 s de "maqueta 5" (mezcla a mono, volumen normalizado, 0,25 s de entrada y 2,5 s de salida para que
@@ -3701,7 +3787,7 @@
 
         this.vida = function (dt) {
           var t = performance.now();
-          actualizarColectivos(dt); actualizarBus(dt); actualizarAutoRadio(dt); actualizarPerros(dt, t); actualizarPersonas(dt);
+          if (FRENO_ENTRE) frenarPorVehiculos(dt); actualizarColectivos(dt); actualizarBus(dt); actualizarAutoRadio(dt); actualizarPerros(dt, t); actualizarPersonas(dt);
         };
         this.vida(16);   // primer cuadro
 
