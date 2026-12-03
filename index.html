@@ -30,7 +30,7 @@
     /* Controles tactiles: solo aparecen en dispositivos tactiles (clase "tactil" en <body>) */
     #ctl-tactil { position: fixed; right: 12px; bottom: 76px; z-index: 10; display: none; flex-direction: column; gap: 10px; }
     body.tactil #ctl-tactil { display: flex; }
-    body.tactil .rs-base { display: none !important; }   /* panel de estadisticas: oculto en telefono (en PC se ve) */
+    body.tactil:not(.ver-stats) .rs-base { display: none !important; }   /* panel de estadisticas: oculto en telefono (en PC se ve); ?stats=1 lo muestra tambien en el telefono */
     /* Joystick virtual (abajo a la izquierda, sobre la pestana de ayuda) y boton de correr (abajo a la derecha) */
     #joy { position: fixed; left: 20px; bottom: 64px; z-index: 10; width: 128px; height: 128px; border-radius: 50%; display: none;
            background: rgba(0,0,0,0.30); border: 2px solid rgba(255,255,255,0.45); touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -517,6 +517,7 @@
     window.addEventListener('load', function () {
       // controles tactiles
       if (ES_TACTIL) document.body.classList.add('tactil');
+      if (new URLSearchParams(location.search).get('stats') === '1') document.body.classList.add('ver-stats');
       // joystick: arrastrar la perilla desde el centro; hacia arriba = adelante, a los lados = lateral
       var joy = document.getElementById('joy'), knob = document.getElementById('joy-knob'), joyId = null;
       function joyMover(e) {
@@ -899,11 +900,15 @@
         var COLOR_HORIZONTE = '#CFE3F2';
         escena.setAttribute('fog', 'type: linear; color: ' + COLOR_HORIZONTE + '; near: ' + (125 * escala) + '; far: ' + (475 * escala));
         escena.setAttribute('background', 'color', COLOR_HORIZONTE);
-        (function () {
+        // ATARDECER (3-dic): el cielo se dibuja dos veces con el mismo codigo (mismas nubes): "cielo" (dia) y "cielo-atardecer" (esfera un poco mas
+        // chica, transparente, cuya opacidad sube con los relatos entregados). Ver actualizarAtardecer. Sin archivos: ambos son degradados en canvas.
+        var PALETA_DIA = { alto: '#2F7FD0', medio: '#6FB4EC', horizonte: COLOR_HORIZONTE, nube: 'rgba(255,255,255,0.7)' };
+        var PALETA_ATARDECER = { alto: '#3E4F8E', medio: '#C9707F', horizonte: '#F4AE6E', nube: 'rgba(255,176,128,0.78)' };
+        function crearCielo(pal, radio, opaco) {
           var c = document.createElement('canvas'); c.width = 1024; c.height = 512;
           var g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256);
-          gr.addColorStop(0, '#2F7FD0'); gr.addColorStop(0.5, '#6FB4EC'); gr.addColorStop(1, COLOR_HORIZONTE);
-          g.fillStyle = gr; g.fillRect(0, 0, 1024, 256); g.fillStyle = COLOR_HORIZONTE; g.fillRect(0, 256, 1024, 256);
+          gr.addColorStop(0, pal.alto); gr.addColorStop(0.5, pal.medio); gr.addColorStop(1, pal.horizonte);
+          g.fillStyle = gr; g.fillRect(0, 0, 1024, 256); g.fillStyle = pal.horizonte; g.fillRect(0, 256, 1024, 256);
           var sc = 13, az = function () { sc = (sc * 16807) % 2147483647; return sc / 2147483647; };
           for (var n = 0; n < 9; n++) {   // 9 nubes, cada una con varias bolitas difusas; se repiten en los bordes (sin costura)
             var cx = az() * 1024, cy = 60 + az() * 150, ancho = 60 + az() * 90;
@@ -911,15 +916,17 @@
               var bx = cx + (az() - 0.5) * ancho, by = cy + (az() - 0.5) * ancho * 0.18, br = ancho * (0.22 + az() * 0.2);
               for (var dx = -1024; dx <= 1024; dx += 1024) {
                 var rg = g.createRadialGradient(bx + dx, by, 0, bx + dx, by, br);
-                rg.addColorStop(0, 'rgba(255,255,255,0.7)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+                rg.addColorStop(0, pal.nube); rg.addColorStop(1, pal.nube.replace(/[\d.]+\)$/, '0)'));
                 g.fillStyle = rg; g.fillRect(bx + dx - br, by - br, br * 2, br * 2);
               }
             }
           }
           var tex = new THREE.CanvasTexture(c); if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
-          var cielo = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 16), new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false }));
-          cielo.renderOrder = -10; el.setObject3D('cielo', cielo);
-        })();
+          return new THREE.Mesh(new THREE.SphereGeometry(radio, 32, 16), new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false, transparent: !opaco, opacity: opaco ? 1 : 0 }));
+        }
+        var cielo = crearCielo(PALETA_DIA, 1400, true); cielo.renderOrder = -10; el.setObject3D('cielo', cielo);
+        var cieloAtd = crearCielo(PALETA_ATARDECER, 1390, false); cieloAtd.renderOrder = -9; cieloAtd.visible = false; el.setObject3D('cielo-atardecer', cieloAtd);
+        this.atd = { actual: 0, objetivo: 0, cielo: cieloAtd, t: 0, primera: true, pDia: PALETA_DIA, pAtd: PALETA_ATARDECER };
 
         // --- 5. Suelo (un plano enorme) ---
         var lado = Math.max(500, 2600 * escala);
@@ -3998,6 +4005,40 @@
         this.ocultosZona = ocultar;
       },
 
+      // ATARDECER (3-dic, idea de Jose): la luz pasa de dia despejado a atardecer a medida que se entregan relatos en la radio.
+      // Avance = (relatos entregados - 1) / (9 - 1): la radio cuenta como entregado desde el inicio, asi que parte en 0 y llega a 1 con los 8 cassettes.
+      // Cambia el color/intensidad de las dos luces, la niebla, el fondo y funde el segundo cielo; no agrega triangulos ni llamadas
+      // (la esfera del atardecer se oculta mientras el avance es 0: 1 llamada mas solo cuando ya anocheció algo).
+      // ?atardecer=no lo desactiva; ?atardecer=0.5 fija el avance (0 a 1) sin importar lo entregado (pruebas y video).
+      actualizarAtardecer: function (dt) {
+        var A = this.atd; if (!A) return;
+        var T = THREE, par = new URLSearchParams(location.search).get('atardecer');
+        A.t += dt;
+        if (!A._lec || A.t - A._lec > 500) {   // cada medio segundo; basta con leer localStorage
+          A._lec = A.t;
+          if (par === 'no') A.objetivo = 0;
+          else if (par !== null && !isNaN(parseFloat(par))) A.objetivo = Math.max(0, Math.min(1, parseFloat(par)));
+          else A.objetivo = Math.max(0, Math.min(1, (contarRecolectados() - 1) / Math.max(1, TOTAL_FRAGMENTOS - 1)));
+        }
+        if (A.primera) { A.actual = A.objetivo; }                       // al entrar, sin animacion (el avance viene guardado)
+        else if (Math.abs(A.objetivo - A.actual) > 0.0005) { A.actual += (A.objetivo - A.actual) * (1 - Math.exp(-dt / 1500)); }
+        else if (A.actual === A.objetivo && !A.primera) return;
+        else A.actual = A.objetivo;
+        var p = A.actual;
+        if (!A.col) {
+          A.col = { fogD: new T.Color(A.pDia.horizonte), fogA: new T.Color(A.pAtd.horizonte), ambD: new T.Color('#FFFFFF'), ambA: new T.Color('#FFD2A8'), solD: new T.Color('#FFFFFF'), solA: new T.Color('#FF9A55') };
+          var e1 = document.getElementById('luz-ambiente'), e2 = document.getElementById('luz-sol');
+          A.amb = e1 && e1.getObject3D('light'); A.sol = e2 && e2.getObject3D('light'); A.solEl = e2;
+        }
+        var fog = this.el.sceneEl.object3D.fog, bg = this.el.sceneEl.object3D.background, c = A.col;
+        if (fog) fog.color.copy(c.fogD).lerp(c.fogA, p);
+        if (bg && bg.isColor) bg.copy(c.fogD).lerp(c.fogA, p);
+        if (A.amb) { A.amb.color.copy(c.ambD).lerp(c.ambA, p); A.amb.intensity = 0.9 + (0.72 - 0.9) * p; }
+        if (A.sol) { A.sol.color.copy(c.solD).lerp(c.solA, p); A.sol.intensity = 0.6 + (0.9 - 0.6) * p; }
+        if (A.solEl) A.solEl.object3D.position.set(-1, 2 + (0.8 - 2) * p, 1);   // el sol baja: sombras de caras mas largas y calidas
+        A.cielo.visible = p > 0.002; A.cielo.material.opacity = p;
+        A.primera = false;
+      },
       actualizarNiebla: function (dt) {
         var fog = this.el.sceneEl.object3D.fog;
         if (!fog) return;
@@ -4040,6 +4081,7 @@
         this.actualizarZona();
         actualizarAmbiente(this.camara.object3D.position.x);
         this.actualizarNiebla(Math.min(dt || 16, 100));
+        this.actualizarAtardecer(Math.min(dt || 16, 100));
         if (this.celdasNiebla && this.celdasNiebla.length && !this._sinCulling) {
           var cpN = this.camara.object3D.position, fgN = this.el.sceneEl.object3D.fog, limN = fgN ? fgN.far * 1.03 : 1e9, lstN = this.celdasNiebla;
           for (var cn = 0; cn < lstN.length; cn++) {
