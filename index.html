@@ -389,7 +389,7 @@
       function cargar(id) {
         if (!id || cache[id] !== undefined) return;
         cache[id] = null;
-        fetch('activos/transcripciones/' + id + '.json?v=20261203').then(function (r) { return r.ok ? r.json() : null; })
+        fetch('activos/transcripciones/' + id + '.json?v=20261203b').then(function (r) { return r.ok ? r.json() : null; })
           .then(function (j) { if (j && j.segmentos) cache[id] = j.segmentos; }).catch(function () {});
       }
       function ver(texto) {

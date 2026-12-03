@@ -22,8 +22,13 @@
     },
     {
       "inicio": 24.14,
+      "fin": 25.37,
+      "texto": "Y de tablas."
+    },
+    {
+      "inicio": 25.39,
       "fin": 26.38,
-      "texto": "Y de tablas. es lo mismo"
+      "texto": "– es lo mismo"
     },
     {
       "inicio": 29.66,
@@ -52,8 +57,18 @@
     },
     {
       "inicio": 51.08,
+      "fin": 51.62,
+      "texto": "abuelitas."
+    },
+    {
+      "inicio": 51.64,
+      "fin": 51.88,
+      "texto": "– casas abandonadas"
+    },
+    {
+      "inicio": 51.9,
       "fin": 53.32,
-      "texto": "abuelitas. casas abandonadas Que no tienen nada."
+      "texto": "Que no tienen nada."
     },
     {
       "inicio": 54.0,
@@ -97,8 +112,13 @@
     },
     {
       "inicio": 82.34,
+      "fin": 85.72,
+      "texto": "Hay casas que tienen portón de lata"
+    },
+    {
+      "inicio": 85.74,
       "fin": 87.88,
-      "texto": "Hay casas que tienen portón de lata y otros de fierro."
+      "texto": "– y otros de fierro."
     },
     {
       "inicio": 87.9,

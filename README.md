@@ -224,13 +224,12 @@ Lo que queda, en el orden en que pienso abordarlo:
 - Probar la versión actual en el Huawei (por etapas con `?detalles=`).
 - Dejar más claro el objetivo: recolectar los cassettes y llevarlos a la radio (una jugadora de 10 años no lo entendió, aunque estaban los carteles).
 - Hacer más notorio el sonido ambiente (la jugadora de la tablet sintió que aún no se nota bien).
-- Agrandar el minimapa.
 - Facilitar el clic de los cassettes en el teléfono (hoy la zona de clic es solo el cassette) y confirmar si era eso lo que me costó en el Huawei.
 - Patios interiores entre casas (donde el usuario del iPhone entró y no supo salir): decidí dejarlos abiertos, como espacios que se pueden explorar. Falta, tal vez, poner en uno un grafiti de Norte Flow y asegurar que se vea cómo volver.
 - Revisar y poblar las zonas de exploración que hoy no tienen nada.
 - Pintar el nombre de cada calle en el suelo, como en las fotos de referencia. Queda en pausa.
 - Detalles de las fotos que faltan: el jardín infantil con techo de zinc a dos aguas y la reja verde, el ala lila y la reja negra del CECOF, y la malla de cierre del gimnasio.
-- Subtítulos: oír de nuevo los pasajes dudosos (la cancha, «chanchar» en comida rápida, «entrenamiento de boxeo» en el gimnasio y dos puntos de locomoción) y comprobar de oído la sincronía de «casas»: el texto es mío, pero tres pasajes (0:24–0:30, 0:50–0:53 y 1:00) tienen tiempos estimados, porque la transcripción automática no oyó esa voz.
+- Subtítulos: oír de nuevo los pasajes dudosos (la cancha, «chanchar» en comida rápida, «entrenamiento de boxeo» en el gimnasio y dos puntos de locomoción) y comprobar de oído la sincronía de «casas»: el texto es mío, y los guiones del texto marcan la otra voz (en el subtítulo aparece con «–» al inicio), pero tres pasajes de esa otra voz (0:24–0:30, 0:51 y 1:25) tienen tiempos estimados, porque la transcripción automática no la oyó, y dos duran menos de medio segundo en pantalla.
 - Reducir el peso de los relatos (33,3 MB): ya preparé versiones comprimidas de los primeros, pero falta escucharlas, elegir una y reemplazar los archivos; «casas» (7,1 MB) aún no tiene versión comprimida.
 - Probar la versión actual en el Huawei, el iPhone y la tablet: colectivo, relatos en cola, sonidos de basura, territorio nuevo y casas nuevas.
 - Decidir si se trazan los pasajes interiores de la foto (Tierra Amarilla, Visviri, Aguas Blancas, Pasaje Chañihuin) y si se aumenta la densidad de casas arriba a la izquierda.
