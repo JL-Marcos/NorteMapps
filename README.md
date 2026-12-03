@@ -19,7 +19,7 @@ NorteMapps es una cartografía narrativa navegable de «La Norte Maps», proyect
 - Misión secundaria: recoger 5 montones de basura, depositarlos en los contenedores verdes y ver el videoclip «NORTE FLOW» en la pantalla de la cancha, detrás del gimnasio.
 - Interacciones con los lugares (sin relato asociado): en El Narigón se toca un cajón y sale una fruta; en el carrito de comida rápida salen papas fritas; los perritos ladran, mueven la cola y echan un corazón; las camas de la huerta se cosechan y se vuelven a plantar; en la cancha se patea una pelota y se puede hacer gol.
 - Al sacar un cassette se oye solo, y mientras se lleva uno aparece una baliza amarilla sobre la puerta del CECOF. Si se saca otro cassette mientras suena un relato, el que suena **no se corta**: el nuevo espera y empieza cuando el anterior termina.
-- **Colectivo:** al tocar el auto estacionado del medio, junto al cassette de Locomoción (lleva un rombo amarillo), el visitante viaja sentado en el colectivo, mirando alrededor, por la avenida Pedro Aguirre Cerda y la calle Chuquicamata hasta El Narigón (≈ 605 m). El botón «Llegar ahora» o la tecla Esc lo bajan antes; al llegar, un aviso dice que el CECOF queda unos 40 m al norte.
+- **Colectivo:** al tocar el auto estacionado del medio, junto al cassette de Locomoción (lleva un rombo amarillo), el visitante viaja sentado en el colectivo, con un conductor al volante, mirando alrededor, por la avenida Pedro Aguirre Cerda y la calle Chuquicamata hasta El Narigón (≈ 605 m, a unos 50 km/h). El botón «Llegar ahora» o la tecla Esc lo bajan antes; al llegar, un aviso dice que el CECOF queda unos 40 m al norte.
 - **Vecinos que hablan:** siete figuras con un rombo celeste sobre la cabeza (afuera del CECOF, dentro del gimnasio y junto a los puntos de basura); al tocarlas dicen cuántos relatos faltan o dan una pista de dónde hay basura.
 - **Exposición en el gimnasio:** siete fotos (taller, mural e inauguración del mapa) en atriles con luz puntual, con las caras difuminadas.
 - **Multicancha:** tiene reja azul con una puerta; en el arco hay un portero que se mueve y ataja.
@@ -40,7 +40,7 @@ NorteMapps es una cartografía narrativa navegable de «La Norte Maps», proyect
 | `activos/texturas/panel.jpg`, `pared-gimnasio.jpg`, `piso-gimnasio.jpg`, `repisa.png` | Texturas de las salas | Generadas en Vizcom con mi cuenta de estudiante (Education); optimizadas a 512 px (la repisa, 1024 px) | Vizcom: conservo la propiedad de los diseños generados con una cuenta Education, pensada para uso académico y no comercial; Vizcom puede usar los diseños para mejorar sus servicios (Términos de servicio, §3.2, consultados el 16-nov-2026) |
 | `activos/golpe.mp3`, `activos/campana.mp3` | Sonidos cortos de clic y de soltar el cassette | Entregados por el profesor | Licencia por confirmar |
 | `activos/gimnasio.mp3`, `cecof.mp3`, `huerta.mp3`, `perritos.mp3`, `cancha.mp3`, `comida-rapida.mp3`, `locomocion.mp3`, `radio.mp3`, `casas.mp3` | Los 9 relatos en audio | Cooperativa de Relatos | Uso autorizado: soy integrante de la Cooperativa y tengo su autorización para trabajarlos |
-| `activos/basura-recoger.mp3`, `activos/basura-depositar.mp3` | Sonidos de la misión de basura (uno corto, otro largo) | Dos audios de WhatsApp que recibí; el agente los convirtió a MP3 mono | **Origen y licencia por confirmar** |
+| `activos/basura-recoger.mp3`, `activos/basura-depositar.mp3` | Sonidos de la misión de basura (uno corto, otro largo) | Grabación vocal hecha por mí (me la pasé por WhatsApp); el agente la convirtió a MP3 mono | Obra mía, sin material de terceros |
 | `activos/exposicion/exp-1.jpg` … `exp-7.jpg` | Siete fotos de la exposición del gimnasio (taller, mural, inauguración del mapa), reducidas a 1024 px | Cooperativa de Relatos; las **caras están difuminadas** (los originales sin difuminar no están en el repo) | Uso en el proyecto autorizado como integrante; el permiso de las personas retratadas lo estoy confirmando con la Cooperativa (**por confirmar**) |
 | `activos/mural/mural-completo.jpg` | Foto del mural «NORTE MAPS» del gimnasio | Cooperativa de Relatos | Uso autorizado (integrante de la Cooperativa) |
 | `activos/mural/mural-completo recortado.jpg` | Recorte de la foto anterior, sin el suelo ni la pared superior; es el que se ve en la escena | Lo recorté yo (corte exacto desde la fila 375, sin cambiar la escala) | Igual que la foto original |
@@ -209,7 +209,7 @@ Fallas que encontré o me señalaron, y su ajuste:
   - **La escala y la proporción**, decididas por la sensación de navegación que tenía al recorrer el mapa.
   - **La posición de las cosas en el mapa:** hubo un traspaso automático del mapa al código, pero situar algunas cosas fue una decisión humana.
   - **Decidir qué cambia en cada versión**, subiendo y construyendo de forma gradual, y qué se publica y cuándo se hace cada commit y push.
-  - **Las decisiones de territorio y recorrido de la tercera ronda:** que el humedal, el campamento y la avenida entren completos, la pared invisible a 8 m, el trayecto del colectivo (de Locomoción por la avenida hasta la calle que llega a El Narigón), probar los sonidos de basura y que los relatos no se corten; además noté la diferencia entre las casas de la foto satelital y las del juego, y que los juncos estaban sobre la calle.
+  - **Las decisiones de territorio y recorrido de la tercera ronda:** que el humedal, el campamento y la avenida entren completos, la pared invisible a 8 m, el trayecto del colectivo (de Locomoción por la avenida hasta la calle que llega a El Narigón), grabar yo mismo los sonidos de la misión de basura (una grabación vocal), probarlos y que los relatos no se corten; subí la velocidad del colectivo y pedí un conductor; además noté la diferencia entre las casas de la foto satelital y las del juego, y que los juncos estaban sobre la calle.
   - **Probar cada versión en el PC y en el teléfono**, porque se comportan distinto en los dos sistemas, y señalar lo que se veía mal.
   - **Corregir las transcripciones:** los subtítulos los generó Whisper y necesitan corrección manual; corregí a mano los textos de 8 de los 9 relatos (falta «casas»).
 - **Qué hizo la IA**: El código lo escribió el agente a partir de mis indicaciones y mis decisiones.
@@ -235,7 +235,7 @@ Lo que queda, en el orden en que pienso abordarlo:
 - Probar la versión actual en el Huawei, el iPhone y la tablet: colectivo, relatos en cola, sonidos de basura, territorio nuevo y casas nuevas.
 - Decidir si se trazan los pasajes interiores de la foto (Tierra Amarilla, Visviri, Aguas Blancas, Pasaje Chañihuin) y si se aumenta la densidad de casas arriba a la izquierda.
 - La avenida Pedro Aguirre Cerda está algo más alta que el barrio; el juego es plano (decidir si se agrega una vereda o talud).
-- Confirmar el permiso de las personas de las fotos de la exposición y el origen de los dos sonidos de basura.
+- Confirmar el permiso de las personas de las fotos de la exposición.
 - Confirmar con el profesor si 50.000 triángulos es un límite fijo o una referencia.
 - Quitar el panel de estadísticas (fps y triángulos) antes de la entrega final.
 - Texturas de suelo con mis fotos de calle.
