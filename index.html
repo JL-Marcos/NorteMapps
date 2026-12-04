@@ -122,7 +122,7 @@
       window.dispatchEvent(new CustomEvent('norte-maps:tutorial'));
       window.dispatchEvent(new CustomEvent('norte-maps:llevando-cambio'));
     }
-    var TUT_TEXTO = { '': 'TUTORIAL\n1. Toca el cassette\nde la mesa', llevando: '2. Llevalo a la radio:\ntoca la radio', listo: '3. Listo! Asi se guardan\nlos relatos.\nSal por la puerta' };
+    // (los textos del tutorial se dibujan en el cartel del fondo de la sala, ver dibujarTutorial en construirSalaCecof)
 
     // ---------- 0c) mision secundaria: basura ----------
     // 5 montones de basura (las X rojas del mapa). Se recogen con un clic (quedan "llevando", en una bolsa en la mano)
@@ -381,9 +381,9 @@
       var dentro = !!(p && p.x > 200), enGim = dentro && p.z > 30;
       var n = contarLlevando(), rec = contarRecolectados(), txt = '';
       if (tutEstado() !== 'listo') txt = dentro ? '' : 'Vuelve al CECOF: haz el tutorial con el cassette de la mesa';
-      else if (n > 0) txt = (dentro && !enGim) ? 'Toca la radio para dejar los cassettes que llevas' : '🎧 Llevas ' + n + ' cassette' + (n > 1 ? 's' : '') + ': llévalos a la radio, dentro del CECOF';
+      else if (n > 0) txt = (dentro && !enGim) ? 'Deja los cassettes que llevas en la repisa' : '🎧 Llevas ' + n + ' cassette' + (n > 1 ? 's' : '') + ': llévalos a la repisa, dentro del CECOF';
       else if (rec >= TOTAL_FRAGMENTOS) txt = enGim ? 'Toca la pantalla: ya puedes ver la película' : 'Tienes los ' + TOTAL_FRAGMENTOS + ' relatos: ve al gimnasio y toca la pantalla';
-      else txt = 'Busca cassettes por el barrio y llévalos a la radio (CECOF)';
+      else txt = 'Busca cassettes por el barrio y llévalos a la repisa (CECOF)';
       el.textContent = txt; el.style.display = txt ? 'block' : 'none';
     }
     ['norte-maps:recoleccion', 'norte-maps:llevando-cambio', 'norte-maps:tutorial', 'load'].forEach(function (ev) { window.addEventListener(ev, actualizarObjetivo); });
@@ -526,7 +526,11 @@
     window.addEventListener('load', function () {
       // controles tactiles
       if (ES_TACTIL) document.body.classList.add('tactil');
-      if (new URLSearchParams(location.search).get('stats') === '1') document.body.classList.add('ver-stats');
+      if (new URLSearchParams(location.search).get('stats') === '1') {
+        // panel de estadisticas de A-Frame (fps, llamadas, triangulos): ya NO se muestra por defecto (4-dic); solo con ?stats=1, en PC y en telefono
+        document.body.classList.add('ver-stats');
+        document.querySelector('a-scene').setAttribute('stats', '');
+      }
       // joystick: arrastrar la perilla desde el centro; hacia arriba = adelante, a los lados = lateral
       var joy = document.getElementById('joy'), knob = document.getElementById('joy-knob'), joyId = null;
       function joyMover(e) {
@@ -1745,25 +1749,91 @@
             crear('a-entity', { text: 'value: FUNCION EN EL GIMNASIO\nTrae los 9 relatos a la\nradio para abrirla.; align: center; color: #FFE9A8; width: ' + (1.5 * escala) + '; wrapCount: 24', position: (-2.1 * escala) + ' ' + (1.5 * escala) + ' ' + (zc - 0.02 * escala), rotation: '0 180 0' }, sala);
           })();
 
-          // La radio: es el APARATO, no un cassette para recolectar. Su propio relato
-          // esta siempre disponible. Un clic con las manos vacias lo reproduce/pausa;
-          // un clic LLEVANDO cassettes los deposita a todos de una vez (quedan en el
-          // rack de la pared, listos para reproducirse).
+          // ===== REARME DEL CECOF (4-dic, pedido de Jose) =====
+          // Meson contra la pared frente a la puerta (fondo, -z), con la radio a un lado, el mapa como un papel, un microfono de estudio y una silla de
+          // oficina. Pidio Jose: que existan y donde van. Medidas, colores y forma son del asistente (ESTIMADAS): se ajustan en MES / constantes de abajo.
+          // Mueble, microfono y silla = UNA malla con color por vertice (1 llamada); el papel del mapa = 1 plano con textura. ?meson=no vuelve a la radio sobre un pedestal.
+          var E = escala, MESON_ON = !/[?&]meson=no/.test(location.search);
+          var MES = { x: 0, z: -3.45, ancho: 3.9, fondo: 0.9, alto: 0.95 };   // m reales; z = centro (frente del meson en z = -3,0)
+          var RADIO_X = 1.2, MAPA_X = -0.15, MIC_X = -1.35, SILLA = { x: -1.15, z: -2.15, giro: -0.5 };   // m reales sobre el meson / en el piso
+          function fusion() {
+            var pos = [], nor = [], col = [], cc = new THREE.Color(), M4 = new THREE.Matrix4(), P4 = new THREE.Matrix4(), QQ = new THREE.Quaternion(), EU = new THREE.Euler(), V3 = new THREE.Vector3(), V1 = new THREE.Vector3(1, 1, 1), VS = new THREE.Vector3(1, 1, 1);
+            function meter(g, x, y, z, rx, ry, rz, color) {
+              g = g.toNonIndexed(); M4.compose(V3.set(x * E, y * E, z * E), QQ.setFromEuler(EU.set(rx || 0, ry || 0, rz || 0)), V1); g.applyMatrix4(M4); g.applyMatrix4(P4); cc.set(color);
+              var a = g.attributes.position.array, n = g.attributes.normal.array, i;
+              for (i = 0; i < a.length; i++) { pos.push(a[i]); nor.push(n[i]); }
+              for (i = 0; i < a.length / 3; i++) col.push(cc.r, cc.g, cc.b);
+            }
+            return {
+              // origen(x, z, giro, k): lo que se agregue despues queda girado alrededor de la vertical en (x, z) y agrandado k veces
+              origen: function (x, z, giro, k) { P4.compose(V3.set(x * E, 0, z * E), QQ.setFromEuler(EU.set(0, giro || 0, 0)), VS.set(k || 1, k || 1, k || 1)); },
+              caja: function (w, h, d, x, y, z, color, ry, rx) { meter(new THREE.BoxGeometry(w * E, h * E, d * E), x, y, z, rx, ry, 0, color); },
+              cil: function (rArriba, rAbajo, h, seg, x, y, z, color, rx) { meter(new THREE.CylinderGeometry(rArriba * E, rAbajo * E, h * E, seg, 1), x, y, z, rx, 0, 0, color); },
+              malla: function (nombre) {
+                var geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+                var m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 })); m.name = nombre; return m;
+              }
+            };
+          }
+          var radioY = 0;   // altura (m reales) donde se apoya la radio
+          if (MESON_ON) {
+            var F = fusion(), MT = MES.alto, MZ0 = MES.z - MES.fondo / 2, MZ1 = MES.z + MES.fondo / 2, MX = MES.ancho / 2;
+            var MAD = '#8F6A45', MAD2 = '#7A5636', MAD3 = '#5C3F28', METAL = '#8B8F96', NEGRO = '#26282C';   // maderas del tono de la repisa (promedio ~#956641) y mas oscuras
+            // meson: tapa con vuelo, frente en tres paneles, laterales, tabla baja y zocalo
+            F.caja(MES.ancho + 0.06, 0.06, MES.fondo + 0.04, MES.x, MT - 0.03, MES.z + 0.01, MAD);
+            F.caja(MES.ancho - 0.08, MT - 0.1, 0.04, MES.x, (MT - 0.06) / 2 + 0.05, MZ1 - 0.1, MAD2);
+            F.caja(0.04, MT - 0.1, MES.fondo - 0.1, MES.x - MX + 0.06, (MT - 0.06) / 2 + 0.05, MES.z, MAD2);
+            F.caja(0.04, MT - 0.1, MES.fondo - 0.1, MES.x + MX - 0.06, (MT - 0.06) / 2 + 0.05, MES.z, MAD2);
+            F.caja(MES.ancho - 0.16, 0.03, MES.fondo - 0.14, MES.x, 0.16, MES.z, MAD3);
+            F.caja(MES.ancho - 0.08, 0.1, 0.05, MES.x, 0.05, MZ1 - 0.09, MAD3);
+            [-0.62, 0.62].forEach(function (dx) { F.caja(0.03, MT - 0.24, 0.03, MES.x + dx, (MT - 0.06) / 2 + 0.05, MZ1 - 0.07, MAD3); });   // divisiones del frente
+            // hoja de papel del mapa, apoyada con un giro leve
+            var MAPA_GIRO = 0.17, MAPA_ZC = -3.38;
+            F.caja(1.36, 0.006, 0.62, MAPA_X, MT + 0.003, MAPA_ZC, '#F1EDE2', MAPA_GIRO);
+            // MICROFONO DE ESTUDIO (condensador sobre pie con brazo, filtro anti-pop y base). Dibujado 1,5 veces mas grande que uno real: a escala 1:5 se perderia.
+            F.origen(MIC_X, MES.z + 0.02, 0, 1);
+            F.cil(0.16, 0.17, 0.03, 12, 0, MT + 0.015, 0, NEGRO);                 // base
+            F.cil(0.014, 0.014, 0.6, 8, 0, MT + 0.03 + 0.3, 0, METAL);               // pie
+            F.caja(0.03, 0.03, 0.36, 0, MT + 0.64, 0.17, METAL);                      // brazo hacia adelante
+            F.cil(0.05, 0.05, 0.2, 12, 0, MT + 0.5, 0.34, '#2B2E33');                // cuerpo
+            F.cil(0.062, 0.062, 0.12, 12, 0, MT + 0.66, 0.34, '#B3B7BD');            // cabeza (rejilla)
+            F.cil(0.07, 0.07, 0.012, 12, 0, MT + 0.46, 0.34, NEGRO);                 // soporte elastico
+            F.cil(0.13, 0.13, 0.008, 14, 0, MT + 0.56, 0.5, '#17181B', Math.PI / 2);   // filtro anti-pop (disco vertical)
+            F.cil(0.135, 0.135, 0.012, 14, 0, MT + 0.56, 0.495, METAL, Math.PI / 2);   // aro del filtro
+            // SILLA DE OFICINA (base de cinco patas con ruedas, pistón, asiento, respaldo inclinado y apoyabrazos), 1,25 veces el tamaño real, girada hacia el visitante
+            F.origen(SILLA.x, SILLA.z, SILLA.giro, 1.25);
+            F.cil(0.045, 0.05, 0.06, 10, 0, 0.1, 0, METAL);
+            for (var pk = 0; pk < 5; pk++) {
+              var ang = pk * 2 * Math.PI / 5;
+              F.caja(0.34, 0.035, 0.045, Math.cos(ang) * 0.17, 0.075, Math.sin(ang) * 0.17, METAL, -ang);
+              F.caja(0.055, 0.05, 0.055, Math.cos(ang) * 0.33, 0.035, Math.sin(ang) * 0.33, '#16171A', -ang);
+            }
+            F.cil(0.025, 0.025, 0.32, 8, 0, 0.27, 0, NEGRO);
+            F.caja(0.5, 0.08, 0.5, 0, 0.47, 0, '#31363D');
+            F.caja(0.46, 0.55, 0.07, 0, 0.82, 0.25, '#2A2E34', 0, -0.14);
+            F.caja(0.06, 0.2, 0.04, 0, 0.58, 0.24, NEGRO);
+            [-1, 1].forEach(function (sx) { F.caja(0.03, 0.2, 0.03, sx * 0.27, 0.61, 0.0, NEGRO); F.caja(0.06, 0.03, 0.28, sx * 0.27, 0.72, -0.02, '#1E2024'); });
+            F.origen(0, 0, 0, 1);
+            var raizMueble = crear('a-entity', {}, sala); var mallaMueble = F.malla('meson-cecof'); raizMueble.object3D.add(mallaMueble);
+            // el mapa en papel: la foto del mural recortada que ya usa la sala del gimnasio (#mural-completo; supuesto del asistente, cambiable); 1,25 m de ancho
+            var papel = crear('a-entity', { position: (MAPA_X * E) + ' ' + ((MT + 0.0075) * E) + ' ' + (MAPA_ZC * E), rotation: '0 ' + (MAPA_GIRO * 180 / Math.PI) + ' 0' }, sala);
+            crear('a-plane', { width: 1.25 * E, height: 1.25 * E * 606 / 1600, rotation: '-90 0 0', material: 'src: #mural-completo; shader: standard; roughness: 1; metalness: 0; emissive: #ffffff; emissiveIntensity: 0.12' }, papel);
+            // colisiones (circulos): el visitante no atraviesa el meson ni la silla
+            for (var cx = -1.7; cx <= 1.71; cx += 0.55) colisiones.push({ x: SALA_CECOF.x + cx * E, z: SALA_CECOF.z + (MES.z) * E, radio: 0.8 * E });
+            colisiones.push({ x: SALA_CECOF.x + SILLA.x * E, z: SALA_CECOF.z + SILLA.z * E, radio: 0.55 * E });
+            radioY = MT;
+          }
+
+          // La radio: es el APARATO, no un cassette para recolectar. Su propio relato esta siempre disponible: un clic la reproduce / pausa.
+          // Desde el 4-dic los cassettes YA NO se dejan en la radio sino en la REPISA (ver mas abajo); si se toca la radio llevando cassettes, avisa donde dejarlos.
           if (radioData) {
-            var marcaRadio = crear('a-entity', { position: '0 0 ' + (-1 * escala) }, sala);
-            crear('a-box', { width: 0.6 * escala, height: 1 * escala, depth: 0.5 * escala, position: '0 ' + (0.5 * escala) + ' 0', color: '#9C7A54' }, marcaRadio);
-            var modeloRadio = crear('a-entity', { 'gltf-model': '#radio', position: '0 ' + (1 * escala) + ' 0', scale: (2 * escala) + ' ' + (2 * escala) + ' ' + (2 * escala), class: 'clickable' }, marcaRadio);
-            modeloRadio.setAttribute('sound__ok', 'src: #snd-campana; positional: true; poolSize: 1; volume: 1; refDistance: 1');
+            var marcaRadio = crear('a-entity', { position: MESON_ON ? ((RADIO_X * E) + ' ' + (radioY * E) + ' ' + (MES.z * E)) : ('0 0 ' + (-1 * escala)) }, sala);
+            if (!MESON_ON) crear('a-box', { width: 0.6 * escala, height: 1 * escala, depth: 0.5 * escala, position: '0 ' + (0.5 * escala) + ' 0', color: '#9C7A54' }, marcaRadio);
+            var modeloRadio = crear('a-entity', { 'gltf-model': '#radio', position: '0 ' + (MESON_ON ? 0 : 1 * escala) + ' 0', scale: (2 * escala) + ' ' + (2 * escala) + ' ' + (2 * escala), class: 'clickable' }, marcaRadio);
             modeloRadio.addEventListener('mouseenter', function () { modeloRadio.sceneEl.canvas.style.cursor = 'pointer'; modeloRadio.object3D.scale.setScalar(2.2 * escala); });
             modeloRadio.addEventListener('mouseleave', function () { modeloRadio.sceneEl.canvas.style.cursor = ''; modeloRadio.object3D.scale.setScalar(2 * escala); });
             modeloRadio.addEventListener('click', function () {
-              if (tutEstado() === 'llevando') {   // fin del tutorial: el cassette de la mesa queda guardado en la radio
-                tutCambiar('listo');
-                var sOk = modeloRadio.components['sound__ok']; if (sOk && sOk.loaded !== false) sOk.playSound();
-                mostrarAviso('Listo: asi se guardan los relatos en la radio. Sal por la puerta (SALIDA).');
-                return;
-              }
-              if (contarLlevando() > 0) { depositarTodo(); return; }
+              if (tutEstado() === 'llevando' || contarLlevando() > 0) { mostrarAviso('Los cassettes se dejan en la repisa (cartel «Deja el cassette aquí»).'); return; }
               var audioRadio = document.getElementById('audio-' + radioData.audio);
               if (!audioRadio) return;
               if (audioRadio.paused) { pausarOtrosAudios(audioRadio.id); audioRadio.play().catch(function (e) { console.warn(e); }); }
@@ -1778,10 +1848,48 @@
           crear('a-cylinder', { radius: 0.028 * escala, height: 0.034 * escala, position: (-0.045 * escala) + ' ' + (0.02 * escala) + ' 0', color: '#222', 'segments-radial': 10, 'segments-height': 1, class: 'clickable' }, cassT);
           crear('a-cylinder', { radius: 0.028 * escala, height: 0.034 * escala, position: (0.045 * escala) + ' ' + (0.02 * escala) + ' 0', color: '#222', 'segments-radial': 10, 'segments-height': 1, class: 'clickable' }, cassT);
           cassT.setAttribute('sound__golpe', 'src: #snd-golpe; positional: true; poolSize: 1; volume: 1; refDistance: 1');
-          var tutTexto = crear('a-entity', {
-            text: 'value: ' + TUT_TEXTO[tutEstado()] + '; align: center; color: #FFE9A8; width: ' + (2.4 * escala) + '; wrapCount: 24',
-            position: (2.5 * escala) + ' ' + (1.55 * escala) + ' ' + (-2 * escala), 'mirar-camara': ''
-          }, sala);
+          // Carteles dibujados en un canvas (aceptan tildes y enie; una malla = una llamada). cartelCanvas devuelve { el, redibujar }.
+          function cartelCanvas(anchoM, altoM, px, dibujar, pos, rot) {
+            var cv = document.createElement('canvas'); cv.width = px; cv.height = Math.round(px * altoM / anchoM);
+            var tex = new THREE.CanvasTexture(cv); if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+            var mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+            var el = crear('a-entity', { position: pos, rotation: rot || '0 0 0' }, sala);
+            el.setObject3D('mesh', new THREE.Mesh(new THREE.PlaneGeometry(anchoM * E, altoM * E), mat));
+            function redibujar() { dibujar(cv.getContext('2d'), cv.width, cv.height); tex.needsUpdate = true; }
+            redibujar();
+            return { el: el, redibujar: redibujar };
+          }
+          function rectRedondo(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+          function lineasDe(ctx, texto, anchoMax) {
+            var pal = texto.split(' '), lin = [], act = '';
+            pal.forEach(function (w) { var t = act ? act + ' ' + w : w; if (ctx.measureText(t).width > anchoMax && act) { lin.push(act); act = w; } else act = t; });
+            if (act) lin.push(act); return lin;
+          }
+          // TUTORIAL (Jose, 4-dic): en telefono «mueve el telefono para mirar», «haz clic para tomar el cassette», «haz clic para interactuar con los objetos (radio)».
+          // En PC el primer paso dice del mouse (el aparato lo decide ES_TACTIL). Las lineas 4 (estado) las agrego yo para cerrar el ciclo: dejarlo en la repisa y salir.
+          // El paso 1 («mirar») no se puede detectar de forma fiable, asi que queda siempre igual; el 2 se marca hecho al tomar el cassette.
+          var TUT_PASOS = [ES_TACTIL ? 'Mueve el teléfono para mirar' : 'Arrastra el mouse para mirar', 'Haz clic para tomar el cassette', 'Haz clic para interactuar con los objetos (radio)'];
+          function dibujarTutorial(ctx, W, H) {
+            var est = tutEstado(), pad = 18;
+            ctx.clearRect(0, 0, W, H);
+            rectRedondo(ctx, pad / 2, pad / 2, W - pad, H - pad, 30); ctx.fillStyle = 'rgba(24,22,28,0.92)'; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = '#FFE9A8'; ctx.stroke();
+            ctx.textBaseline = 'middle'; ctx.textAlign = 'center'; ctx.fillStyle = '#FFE9A8'; ctx.font = '700 64px system-ui, sans-serif'; ctx.fillText('TUTORIAL', W / 2, 62);
+            ctx.textAlign = 'left'; ctx.font = '600 46px system-ui, sans-serif';
+            var y = 150;
+            TUT_PASOS.forEach(function (t, i) {
+              var hecho = (i === 1 && est !== '');
+              ctx.beginPath(); ctx.arc(70, y + 4, 30, 0, Math.PI * 2); ctx.fillStyle = hecho ? '#5FBF7A' : '#FFE9A8'; ctx.fill();
+              ctx.fillStyle = '#1B1B1F'; ctx.textAlign = 'center'; ctx.font = '800 40px system-ui, sans-serif'; ctx.fillText(hecho ? '✓' : String(i + 1), 70, y + 6);
+              ctx.textAlign = 'left'; ctx.font = '600 46px system-ui, sans-serif'; ctx.fillStyle = hecho ? '#9FD9B0' : '#FFFFFF';
+              var lins = lineasDe(ctx, t, W - 190);
+              lins.forEach(function (l, k) { ctx.fillText(l, 126, y + (k - (lins.length - 1) / 2) * 54); });
+              y += Math.max(1, lins.length) * 54 + 34;
+            });
+            var msg = est === 'llevando' ? 'Ahora déjalo en la repisa' : est === 'listo' ? '¡Listo! Así se guardan los relatos. Sal por la puerta.' : '';
+            if (msg) { ctx.textAlign = 'center'; ctx.font = '700 46px system-ui, sans-serif'; ctx.fillStyle = est === 'listo' ? '#9FD9B0' : '#8FE6FF'; var ml = lineasDe(ctx, msg, W - 120); ml.forEach(function (l, k) { ctx.fillText(l, W / 2, H - 52 - (ml.length - 1 - k) * 54); }); }
+          }
+          var zMuroFondo = -dim.fondo / 2 + dim.grosor / 2 + 0.03 * E;   // delante del muro de la puerta opuesta (el del fondo), no dentro
+          var cartelTut = cartelCanvas(3.8, 1.75, 1200, dibujarTutorial, '0 ' + (3.05 * E) + ' ' + zMuroFondo);
           function ocultarCassTut() { cassT.setAttribute('visible', false); cassT.querySelectorAll('.clickable').forEach(function (h) { h.classList.remove('clickable'); }); }
           if (tutEstado() !== '') ocultarCassTut();
           else {
@@ -1794,7 +1902,7 @@
           }
           crear('a-entity', { id: 'objetivo-tut', position: (2.5 * escala) + ' ' + (0.6 * escala) + ' ' + (-2 * escala) }, sala);
           crear('a-entity', { light: 'type: spot; color: #FFF1D6; intensity: 2.2; angle: 28; penumbra: 0.5; decay: 1; distance: ' + (10 * escala) + '; target: #objetivo-tut', position: (1.2 * escala) + ' ' + (3.7 * escala) + ' ' + (-0.5 * escala) }, sala);
-          window.addEventListener('norte-maps:tutorial', function () { tutTexto.setAttribute('text', 'value', TUT_TEXTO[tutEstado()]); });
+          window.addEventListener('norte-maps:tutorial', function () { cartelTut.redibujar(); });
 
           // La REPISA (activos/texturas/repisa.png, con transparencia) cuelga de la pared izquierda y los relatos van DENTRO de sus dos
           // huecos: un cassette por cada relato que se encuentra afuera (todos menos la radio), con su nombre debajo. Gris y bloqueado hasta
@@ -1803,10 +1911,42 @@
           var otrosFragmentos = datos.puntos.filter(function (p) { return p.fragmento && p.fragmento !== 'radio'; });
           var xPared = -dim.ancho / 2 + dim.grosor + 0.02 * escala;      // DELANTE de la pared izquierda (no dentro)
           var repW = 4.4 * escala, repH = repW / 1.599, repY = 2.05 * escala, repZ = 0.05 * escala;
-          crear('a-plane', {
+          var repPlano = crear('a-plane', {
             width: repW, height: repH, position: xPared + ' ' + repY + ' ' + repZ, rotation: '0 90 0',
             material: 'src: #tex-repisa; transparent: true; alphaTest: 0.3; roughness: 1; metalness: 0; emissive: #ffffff; emissiveIntensity: 0.18'
           }, sala);
+          // 4-dic: el emisivo blanco PLANO sumaba luz igual a todos los pixeles y la madera se veia palida/gris-rosada (~#BEA08C en vez de ~#956641), sin parecerse al fondo oscuro nuevo.
+          // Con la propia imagen como emisivo la madera conserva su color. ?repisaplana=1 deja el aspecto anterior.
+          function maderaConColor() {
+            var m = repPlano.getObject3D('mesh'); if (!m || !m.material || !m.material.map || /[?&]repisaplana=1/.test(location.search)) return;
+            m.material.emissiveMap = m.material.map; m.material.emissive.set('#ffffff'); m.material.emissiveIntensity = 0.55; m.material.needsUpdate = true;
+          }
+          repPlano.addEventListener('materialtextureloaded', maderaConColor); repPlano.addEventListener('loaded', maderaConColor); maderaConColor();
+          // FONDO de la repisa (Jose, 4-dic): un plano del mismo color de la madera con un tono mas oscuro, detras de los huecos (el marco de la imagen lo
+          // tapa por los bordes). Es tambien la zona de toque: aqui se dejan los cassettes. Color = promedio de la madera de repisa.png (~#956641) x 0,62.
+          var REP_FONDO = '#5C3F28', fondoRep = crear('a-plane', {
+            width: repW * 0.9, height: repH * 0.88, position: (xPared - 0.03 * escala) + ' ' + (repY + repH * (0.5 - (0.05 + 0.88 / 2))) + ' ' + repZ, rotation: '0 90 0',
+            material: 'shader: standard; color: ' + REP_FONDO + '; roughness: 1; metalness: 0; emissive: ' + REP_FONDO + '; emissiveIntensity: 0.3'
+          }, sala);
+          fondoRep.setAttribute('sound__ok', 'src: #snd-campana; positional: true; poolSize: 1; volume: 1; refDistance: 1');
+          function repisaPendiente() { return tutEstado() === 'llevando' || contarLlevando() > 0; }
+          function refrescarFondoRepisa() { fondoRep.setAttribute('material', 'emissiveIntensity', repisaPendiente() ? 0.65 : 0.3); }   // se ilumina cuando hay algo que dejar
+          hacerInteractivo(fondoRep, function () {
+            var sOk = fondoRep.components['sound__ok'];
+            if (tutEstado() === 'llevando') {   // fin del tutorial: el cassette de la mesa queda guardado en la repisa
+              tutCambiar('listo'); if (sOk && sOk.loaded !== false) sOk.playSound();
+              mostrarAviso('Listo: así se guardan los relatos en la repisa. Sal por la puerta (SALIDA).'); return;
+            }
+            if (contarLlevando() > 0) { depositarTodo(); if (sOk && sOk.loaded !== false) sOk.playSound(); return; }
+            mostrarAviso('Aquí se dejan los cassettes que encuentres por el barrio.');
+          });
+          ['norte-maps:tutorial', 'norte-maps:llevando-cambio', 'norte-maps:recoleccion'].forEach(function (ev) { window.addEventListener(ev, refrescarFondoRepisa); });
+          refrescarFondoRepisa();
+          // cartel pequeno sobre la tabla del medio: «Deja el cassette aquí»
+          cartelCanvas(1.25, 0.26, 640, function (ctx, W, H) {
+            rectRedondo(ctx, 4, 4, W - 8, H - 8, 18); ctx.fillStyle = '#F2E6CF'; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = '#3A2A1C'; ctx.stroke();
+            ctx.fillStyle = '#3A2A1C'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 52px system-ui, sans-serif'; ctx.fillText('Deja el cassette aquí', W / 2, H / 2 + 3);
+          }, (xPared + 0.02 * escala) + ' ' + (repY + repH * (0.5 - 0.504)) + ' ' + repZ, '0 90 0');
           var HUECOS_Y = [0.2865, 0.706];   // centro de cada hueco (fraccion desde arriba)
           otrosFragmentos.forEach(function (p, i) {
             var col = i % 4, fila = Math.floor(i / 4);
@@ -1841,10 +1981,11 @@
           });
 
           // LUCES FOCALES del CECOF: una sobre la radio y otra sobre la repisa.
-          crear('a-entity', { id: 'objetivo-radio', position: '0 ' + (1 * escala) + ' ' + (-1 * escala) }, sala);
+          // (la luz «de la radio» ahora ilumina el meson del fondo: radio, mapa, microfono y silla; sin meson, como antes sobre el pedestal)
+          crear('a-entity', { id: 'objetivo-radio', position: MESON_ON ? ('0 ' + (1.1 * escala) + ' ' + (-3.3 * escala)) : ('0 ' + (1 * escala) + ' ' + (-1 * escala)) }, sala);
           crear('a-entity', {
-            light: 'type: spot; color: #FFE2B0; intensity: 2.5; angle: 24; penumbra: 0.5; decay: 1; distance: ' + (10 * escala) + '; target: #objetivo-radio',
-            position: (1.4 * escala) + ' ' + (3.7 * escala) + ' ' + (1.3 * escala)
+            light: 'type: spot; color: #FFE2B0; intensity: 2.5; angle: ' + (MESON_ON ? 42 : 24) + '; penumbra: 0.5; decay: 1; distance: ' + (10 * escala) + '; target: #objetivo-radio',
+            position: MESON_ON ? ('0.4 ' + (3.7 * escala) + ' ' + (-0.8 * escala)) : ((1.4 * escala) + ' ' + (3.7 * escala) + ' ' + (1.3 * escala))
           }, sala);
           crear('a-entity', { id: 'objetivo-rack', position: xPared + ' ' + repY + ' ' + repZ }, sala);
           crear('a-entity', {
@@ -3330,7 +3471,7 @@
             poner(nx, nz, pSal.x - nx, pSal.z - nz, 0, 'Vecina', function () {
               var f = relatosFaltan(), ll = contarLlevando();
               if (f <= 0) return '¡Ya tienes todos los relatos! Anda al gimnasio: la película te está esperando.';
-              return 'No olvides traer los relatos: con los ' + TOTAL_FRAGMENTOS + ' te dan la entrada al evento del gimnasio. Te faltan ' + f + '.' + (ll > 0 ? ' Ya llevas ' + ll + ' en la mano: entrégalos en la radio, dentro del CECOF.' : '');
+              return 'No olvides traer los relatos: con los ' + TOTAL_FRAGMENTOS + ' te dan la entrada al evento del gimnasio. Te faltan ' + f + '.' + (ll > 0 ? ' Ya llevas ' + ll + ' en la mano: déjalos en la repisa, dentro del CECOF.' : '');
             });
             break;
           }
@@ -4534,12 +4675,12 @@
   </script>
 
   <!-- ESCENA
-       stats                            -> panel de rendimiento (fps, triangulos)
+       (stats: ya no va aqui; se agrega por JS solo con ?stats=1 -> panel de rendimiento)
        background                       -> color de fondo (en vez de un cielo, que pesa mas)
        cursor="rayOrigin: mouse"        -> el mouse es el puntero que activa los objetos
        raycaster="objects: .clickable"  -> solo reaccionan los objetos con class="clickable"
        (la niebla la pone el componente norte-maps segun la escala) -->
-  <a-scene pantalla-completa-pagina stats background="color: #CFE3F2" cursor="rayOrigin: mouse" raycaster="objects: .clickable">
+  <a-scene pantalla-completa-pagina background="color: #CFE3F2" cursor="rayOrigin: mouse" raycaster="objects: .clickable">
 
     <!-- ARCHIVOS QUE SE CARGAN (modelo 3D de la radio y los relatos en audio) -->
     <a-assets>
