@@ -2306,13 +2306,8 @@
             var zc = parseFloat(new URLSearchParams(location.search).get('zonacassette')); if (isNaN(zc)) zc = 1.2;
             if (zc > 1) crear('a-box', { width: zc * escala, height: 0.9 * escala, depth: zc * escala, position: '0 ' + (0.45 * escala) + ' 0', material: 'opacity: 0; transparent: true; depthWrite: false', class: 'clickable', 'data-zona': '1' }, coleccionable);
             altoCartel = 0.65 * escala;
-          } else if (p.nombre !== 'el narigon') {   // el narigon se dibuja como almacen (bloque ALMACEN mas abajo)
-            crear('a-cylinder', { radius: 0.06 * escala, height: 2.4 * escala, position: '0 ' + (1.2 * escala) + ' 0', color: '#444444', 'segments-radial': 6, 'segments-height': 1 }, coleccionable);
-            crear('a-sphere', {
-              radius: 0.28 * escala, position: '0 ' + (2.5 * escala) + ' 0', color: '#E8743B', 'segments-width': 12, 'segments-height': 8,
-              material: 'color: #E8743B; emissive: #E8743B; emissiveIntensity: 0.4'
-            }, coleccionable);
           }
+          // (Jose, 4-dic: se quitaron los puntos naranjas de los lugares sin relato (farol con esfera naranja: arboles de la pampa y humedal). El cartel con el nombre se mantiene.)
           if (p.nombre === 'el narigon') altoCartel = 4.6 * escala;   // el cartel va sobre el techo del almacen
           if (p.audio) {
             coleccionable.setAttribute('punto-audio', 'clics: ' + (p.clics || 3) + '; id: ' + p.fragmento);
@@ -4247,6 +4242,7 @@
           var puntosMini = datos.puntos.filter(function (p) { return p.tipo !== 'radio'; }).map(function (p) {
             var q = aEscena(p.lon, p.lat); return { x: q.x, y: q.y, audio: !!p.audio, frag: p.fragmento || null };
           });
+          var basurerosMini = (datos.reciclaje || []).filter(function (r) { return r.tipo === 'naturaleza'; }).map(function (r) { var q = aEscena(r.lon, r.lat); return { x: q.x, y: q.y }; });
           var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
           var extMini = (this.extensiones || []).map(function (r) { return r.map(function (c) { return { x: c[0], y: c[1] }; }); });
           terrMini.concat.apply(terrMini, extMini).forEach(function (p) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); });
@@ -4299,9 +4295,18 @@
               } else if (p.audio) {
                 ctxMini.beginPath(); ctxMini.fillStyle = '#2A7FA0'; ctxMini.arc(q.x, q.y, r0 * 1.2, 0, Math.PI * 2); ctxMini.fill();
                 ctxMini.strokeStyle = '#FFFFFF'; ctxMini.lineWidth = 1.5 * fMini; ctxMini.stroke();
-              } else {
-                ctxMini.beginPath(); ctxMini.fillStyle = '#E8743B'; ctxMini.arc(q.x, q.y, r0, 0, Math.PI * 2); ctxMini.fill();
               }
+              // (Jose, 4-dic: los puntos sin relato ya no se dibujan; antes eran naranjos)
+            });
+            // Basureros (Jose, 4-dic): icono de tacho en el verde del basurero de la escena (#2E7D4F), con tapa y franjas claras.
+            basurerosMini.forEach(function (b) {
+              var q = proyMini(b.x, b.y), s = 4.2 * fMini;
+              ctxMini.fillStyle = '#2E7D4F';
+              ctxMini.beginPath(); ctxMini.moveTo(q.x - s * 0.75, q.y - s * 0.55); ctxMini.lineTo(q.x + s * 0.75, q.y - s * 0.55); ctxMini.lineTo(q.x + s * 0.6, q.y + s); ctxMini.lineTo(q.x - s * 0.6, q.y + s); ctxMini.closePath(); ctxMini.fill();   // cuerpo
+              ctxMini.fillRect(q.x - s * 1.0, q.y - s * 0.95, s * 2.0, s * 0.35);   // tapa
+              ctxMini.fillRect(q.x - s * 0.3, q.y - s * 1.3, s * 0.6, s * 0.4);     // asa
+              ctxMini.strokeStyle = 'rgba(255,255,255,0.85)'; ctxMini.lineWidth = Math.max(0.8, 0.9 * fMini);
+              [-0.28, 0.28].forEach(function (k) { ctxMini.beginPath(); ctxMini.moveTo(q.x + s * k, q.y - s * 0.3); ctxMini.lineTo(q.x + s * k * 0.9, q.y + s * 0.7); ctxMini.stroke(); });
             });
             // leyenda abajo a la izquierda: azul = falta, verde con marca = guardado en la radio
             ctxMini.font = 'bold ' + Math.round(9 * fMini + 1) + 'px system-ui, sans-serif'; ctxMini.textBaseline = 'middle'; ctxMini.textAlign = 'left';
