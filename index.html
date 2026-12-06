@@ -1015,6 +1015,30 @@
         geoCalles.computeVertexNormals();
         el.setObject3D('calles', malla(geoCalles, '#7C7C78', -1));
 
+        // --- 7b. PASAJES (4-dic, pedido de Jose): los pasajes que se ven en la foto aerea (referencias/humedal y casas.png) y que NO estan en el mapa de la
+        // Cooperativa, o sea que los ninos no los incluyeron en su recorrido. Se dibujan con un gris mas calido y angosto para distinguirlos de las calles.
+        // Trazados A OJO sobre la foto registrada (4,69 px/m; calzan con las calles del juego a +-3-8 m): son ESTIMADOS, no medidos. Metros reales desde el gimnasio (x este, z sur).
+        // El Pje Tacora continua el tramo que ya existe en los datos (termina en Chuquicamata). ?pasajes=no los quita (y a sus letreros).
+        var PASAJES_ON = !/[?&]pasajes=no/.test(location.search), COLOR_PASAJE = '#8B8576';
+        var PASAJES = PASAJES_ON ? [
+          { nombre: "Pje Tacora", ancho: 5.5, pts: [[110.8, 137.8], [97.5, 174.8], [78.6, 205.5], [64.4, 234.4]] },
+          { nombre: "Tierra Amarilla", ancho: 4.8, pts: [[97.6, 174.6], [130.6, 190.6]] },
+          { nombre: "Visviri", ancho: 4.8, pts: [[78.7, 205.4], [109.3, 220.0]] },
+          { nombre: "Aguas Blancas", ancho: 5.5, pts: [[25.5, 205.4], [62.3, 233.3], [105.0, 256.3]] },
+          { nombre: "Pje Chañihuin", ancho: 4.5, pts: [[204.8, 200.9], [223.3, 180.6], [234.6, 163.5]] }
+        ] : [];
+        PASAJES.forEach(function (q) { q.puntos = q.pts.map(function (c) { return new THREE.Vector2(c[0] * escala, c[1] * escala); }); });
+        this.PASAJES = PASAJES;
+        if (PASAJES.length) {
+          pos = []; idx = [];   // agregarCinta escribe en estos arreglos: se reinician para armar una malla aparte
+          PASAJES.forEach(function (q) { agregarCinta(q.puntos, q.ancho * escala); });
+          var geoPas = new THREE.BufferGeometry();
+          geoPas.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          geoPas.setIndex(idx);
+          geoPas.computeVertexNormals();
+          el.setObject3D('pasajes', malla(geoPas, COLOR_PASAJE, -1.5));   // se dibuja antes que las calles: donde se cruzan, manda el color de la calle
+        }
+
         // --- 8. Nombres de las calles: texto acostado sobre el suelo, siguiendo la calle ---
         etiquetasCalles.forEach(function (c) {
           var dx = c.b.x - c.a.x, dz = c.b.y - c.a.y;
@@ -1199,6 +1223,10 @@
           var mitad = (c.nombre.indexOf('Avenida') === 0 ? anchoCalle * 1.8 : anchoCalle) / 2;   // medio ancho de la calzada
           for (var i = 0; i < pp.length - 1; i++) segsCalles.push([pp[i].x, pp[i].y, pp[i + 1].x, pp[i + 1].y, mitad]);
         });
+        // pasajes (4-dic): aparte de segsCalles a proposito, porque varios sorteos eligen un tramo de segsCalles al azar (casas de relleno) y cambiar su cantidad cambiaria todas esas casas.
+        // Solo cuentan para holguraCalle (arboles, juncos, vallas, juegos, etc. no se plantan sobre un pasaje) y para quitar casas que lo pisan.
+        var segsPasajes = [];
+        PASAJES.forEach(function (q) { for (var i = 0; i < q.puntos.length - 1; i++) segsPasajes.push([q.puntos[i].x, q.puntos[i].y, q.puntos[i + 1].x, q.puntos[i + 1].y, q.ancho * escala / 2]); });
         // distancia (unidades de escena) del punto (x, z) al BORDE de la calzada mas cercana (negativa si esta sobre la calle)
         function holguraCalle(x, z) {
           var mejor = Infinity;
@@ -1207,7 +1235,38 @@
             var tt = l2 ? Math.max(0, Math.min(1, ((x - sg[0]) * sx + (z - sg[1]) * sz) / l2)) : 0;
             mejor = Math.min(mejor, Math.hypot(x - (sg[0] + tt * sx), z - (sg[1] + tt * sz)) - sg[4]);
           }
+          for (var s2 = 0; s2 < segsPasajes.length; s2++) {
+            var sp = segsPasajes[s2], px = sp[2] - sp[0], pz = sp[3] - sp[1], pl2 = px * px + pz * pz;
+            var tp = pl2 ? Math.max(0, Math.min(1, ((x - sp[0]) * px + (z - sp[1]) * pz) / pl2)) : 0;
+            mejor = Math.min(mejor, Math.hypot(x - (sp[0] + tp * px), z - (sp[1] + tp * pz)) - sp[4]);
+          }
           return mejor;
+        }
+        // una casa de relleno o de la foto (no las de OpenStreetMap) que pisa un pasaje se descarta al construirla; ?pasajescasas=1 las deja
+        var QUITADAS_PASAJES = { n: 0, reales: 0, ids: [] };
+        this.quitadasPasajes = QUITADAS_PASAJES;
+        function pisaPasaje(contorno) {
+          if (!segsPasajes.length) return false;
+          var n = contorno.length, margen = 0.3 * escala;
+          for (var i = 0; i < n; i++) {
+            var A = contorno[i], B = contorno[(i + 1) % n], L = Math.hypot(B.x - A.x, B.y - A.y), pasos = Math.max(1, Math.ceil(L / (0.5 * escala)));
+            for (var k = 0; k <= pasos; k++) {
+              var x = A.x + (B.x - A.x) * k / pasos, z = A.y + (B.y - A.y) * k / pasos;
+              for (var s = 0; s < segsPasajes.length; s++) {
+                var sp = segsPasajes[s], px = sp[2] - sp[0], pz = sp[3] - sp[1], l2 = px * px + pz * pz, t = l2 ? Math.max(0, Math.min(1, ((x - sp[0]) * px + (z - sp[1]) * pz) / l2)) : 0;
+                if (Math.hypot(x - (sp[0] + t * px), z - (sp[1] + t * pz)) < sp[4] + margen) return true;
+              }
+            }
+          }
+          for (var s3 = 0; s3 < segsPasajes.length; s3++) {   // el eje del pasaje atraviesa la huella (casa mas ancha que el pasaje)
+            var sq = segsPasajes[s3];
+            for (var k2 = 0; k2 <= 12; k2++) {
+              var xx = sq[0] + (sq[2] - sq[0]) * k2 / 12, zz = sq[1] + (sq[3] - sq[1]) * k2 / 12, dentro = false;
+              for (var a2 = 0, b2 = n - 1; a2 < n; b2 = a2++) if ((contorno[a2].y > zz) !== (contorno[b2].y > zz) && xx < (contorno[b2].x - contorno[a2].x) * (zz - contorno[a2].y) / (contorno[b2].y - contorno[a2].y) + contorno[a2].x) dentro = !dentro;
+              if (dentro) return true;
+            }
+          }
+          return false;
         }
         // un rectangulo vertical pegado a una pared (ventana o puerta): centro (cx,cz), eje u a lo largo de la pared, normal n hacia afuera
         function cuadroPared(cx, cz, ux, uz, nx, nz, ancho, y0, y1, color) {
@@ -1313,6 +1372,10 @@
         (datos.edificios || []).concat(edifExtra).forEach(function (e, k) {
           if (!e.real && !mostrarRelleno) return;
           var contorno = e.pts.map(function (p) { return aEscena(p[0], p[1]); });
+          if (PASAJES.length && !/[?&]pasajescasas=1/.test(location.search) && pisaPasaje(contorno)) {
+            if (e.real) { QUITADAS_PASAJES.reales++; QUITADAS_PASAJES.idsReales = (QUITADAS_PASAJES.idsReales || []).concat([k]); }   // las de OpenStreetMap no se tocan: solo se cuentan
+            else { QUITADAS_PASAJES.n++; QUITADAS_PASAJES.ids.push(k); return; }
+          }
           // HUELLA SOBRE LA CALZADA (aviso de Jose, 2-dic: "una casa en Iquique esta sobre la calle", esquina Iquique con Tocopilla; en los datos es el
           // jardin infantil real n.o 24, 447 m2, con 6 de sus 22 vertices dentro de la calzada). Si algun vertice cae dentro de la calzada, la huella se
           // recorta con la recta del eje de esa calle, dejando 1,5 m de vereda: se pierde solo la esquina que invade y el resto del edificio no se mueve.
@@ -4281,6 +4344,13 @@
               c.forEach(function (p, i) { var q = proyMini(p.x, p.y); if (i === 0) ctxMini.moveTo(q.x, q.y); else ctxMini.lineTo(q.x, q.y); });
               ctxMini.stroke();
             });
+            // pasajes (no estan en el recorrido de los ninos): trazo mas fino y claro
+            ctxMini.strokeStyle = '#B9B3A4'; ctxMini.lineWidth = 1.2 * fMini;
+            PASAJES.forEach(function (q) {
+              ctxMini.beginPath();
+              q.puntos.forEach(function (pt, i) { var qq = proyMini(pt.x, pt.y); if (i === 0) ctxMini.moveTo(qq.x, qq.y); else ctxMini.lineTo(qq.x, qq.y); });
+              ctxMini.stroke();
+            });
             // Relatos (3-dic, pedido de Jose: distinguir los guardados de los que faltan). FALTA = punto azul lleno con borde blanco; LLEVAS = anillo amarillo (lo sacaste
             // pero aun no lo dejas en la radio); GUARDADO (ya en la radio) = punto verde chico con una marca blanca. Los demas puntos (sin audio) siguen naranjas.
             puntosMini.forEach(function (p) {
@@ -4351,6 +4421,137 @@
           cam.components['look-controls'].yawObject.rotation.y = Math.atan2(-(0 - camaraInicio.x), -(0 - camaraInicio.z));
         }
         if (escena.hasLoaded) ubicarVisitante(); else escena.addEventListener('loaded', ubicarVisitante);
+
+        // --- 11b. LETREROS DE CALLE EN LOS CRUCES (4-dic, pedido de Jose: «en las esquinas un letrero como los de las calles, con el nombre de cada una») ---
+        // Un poste en una esquina de cada cruce (calles de los datos + pasajes) con dos placas apiladas, una por calle; cada placa es paralela a SU calle (se lee
+        // desde la calle que la cruza, que es la que se esta por cruzar) y se ve por los dos lados. Todos los postes = 1 malla (color por vertice) y todas las placas = 1 malla
+        // con una textura (atlas de canvas con los nombres): +2 llamadas. Lugar de la esquina: la primera libre de calzada, casas, volumenes, objetos con colision y fuera del territorio;
+        // si no hay ninguna, no se pone. Tamano, color (azul con letras blancas) y altura son decisiones del asistente (ESTIMADAS): constantes de abajo. ?letreros=no los quita.
+        (function (comp) {
+          if (/[?&]letreros=no/.test(location.search)) return;
+          var E = escala, ALTO_POSTE = 3.4, PLACA_L = 2.6, PLACA_H = 0.5, SEP = 0.05, TOL_T = 3.0;   // metros reales
+          var vias = datos.calles.map(function (c) { return { nombre: c.nombre, ancho: c.nombre.indexOf('Avenida') === 0 ? 16.2 : 9, pts: c.pts.map(function (q) { return aEscena(q[0], q[1]); }) }; })
+            .concat(PASAJES.map(function (q) { return { nombre: q.nombre, ancho: q.ancho, pts: q.puntos }; }));
+          function nombreMostrado(n) { return n.replace(/^Pje\.? /, 'Pasaje ').replace(/(^|\s)([a-záéíóúñ])/g, function (m, s, c) { return s + c.toUpperCase(); }); }   // «Pje X» -> «Pasaje X»; mayuscula solo al inicio de cada palabra (con \b la «ñ» rompia el nombre)
+          function sinNombre(n) { return n === 'Pasaje'; }   // en los datos hay un «Pasaje» sin nombre propio: no se rotula
+          function tangente(v, x, z) {   // direccion unitaria del tramo de la via mas cercano al punto
+            var mejor = Infinity, dx = 1, dz = 0;
+            for (var i = 0; i < v.pts.length - 1; i++) {
+              var a = v.pts[i], b = v.pts[i + 1], sx = b.x - a.x, sz = b.y - a.y, l2 = sx * sx + sz * sz, t = l2 ? Math.max(0, Math.min(1, ((x - a.x) * sx + (z - a.y) * sz) / l2)) : 0;
+              var d = Math.hypot(x - (a.x + t * sx), z - (a.y + t * sz)); if (d < mejor) { mejor = d; var l = Math.sqrt(l2) || 1; dx = sx / l; dz = sz / l; }
+            }
+            return { dx: dx, dz: dz };
+          }
+          function masCercano(v, x, z) {
+            var mejor = { d: Infinity, x: 0, z: 0 };
+            for (var i = 0; i < v.pts.length - 1; i++) {
+              var a = v.pts[i], b = v.pts[i + 1], sx = b.x - a.x, sz = b.y - a.y, l2 = sx * sx + sz * sz, t = l2 ? Math.max(0, Math.min(1, ((x - a.x) * sx + (z - a.y) * sz) / l2)) : 0;
+              var qx = a.x + t * sx, qz = a.y + t * sz, d = Math.hypot(x - qx, z - qz); if (d < mejor.d) mejor = { d: d, x: qx, z: qz };
+            }
+            return mejor;
+          }
+          // 1) cruces: intersecciones de tramos entre vias de distinto nombre + empalmes (extremo de una via a <= 3 m de otra)
+          var cruces = [];
+          function agregarCruce(i, j, x, z) {
+            if (sinNombre(vias[i].nombre) && sinNombre(vias[j].nombre)) return;
+            for (var k = 0; k < cruces.length; k++) if (Math.hypot(cruces[k].x - x, cruces[k].z - z) < 6 * E) return;   // un solo letrero por cruce
+            cruces.push({ x: x, z: z, A: vias[i], B: vias[j] });
+          }
+          for (var i = 0; i < vias.length; i++) for (var j = i + 1; j < vias.length; j++) {
+            if (vias[i].nombre === vias[j].nombre) continue;
+            var vi = vias[i], vj = vias[j], hallado = false;
+            for (var s = 0; s < vi.pts.length - 1 && !hallado; s++) for (var u = 0; u < vj.pts.length - 1 && !hallado; u++) {
+              var a = vi.pts[s], b = vi.pts[s + 1], c = vj.pts[u], d = vj.pts[u + 1], rx = b.x - a.x, rz = b.y - a.y, sx = d.x - c.x, sz = d.y - c.y, den = rx * sz - rz * sx;
+              if (Math.abs(den) < 1e-9) continue;
+              var t = ((c.x - a.x) * sz - (c.y - a.y) * sx) / den, w = ((c.x - a.x) * rz - (c.y - a.y) * rx) / den;
+              if (t >= 0 && t <= 1 && w >= 0 && w <= 1) { agregarCruce(i, j, a.x + t * rx, a.y + t * rz); hallado = true; }
+            }
+            if (hallado) continue;
+            [[vi, vj, i, j], [vj, vi, j, i]].forEach(function (par) {
+              [par[0].pts[0], par[0].pts[par[0].pts.length - 1]].forEach(function (e) {
+                var q = masCercano(par[1], e.x, e.y); if (q.d <= TOL_T * E) agregarCruce(i, j, q.x, q.z);
+              });
+            });
+          }
+          // 2) esquina libre de cada cruce
+          function enPoligono(x, z, P) { var dentro = false; for (var k = 0, l = P.length - 1; k < P.length; l = k++) { if ((P[k][1] > z) !== (P[l][1] > z) && x < (P[l][0] - P[k][0]) * (z - P[k][1]) / (P[l][1] - P[k][1]) + P[k][0]) dentro = !dentro; } return dentro; }
+          function distCalzada(x, z) {
+            var mejor = Infinity;
+            vias.forEach(function (v) { var q = masCercano(v, x, z); mejor = Math.min(mejor, q.d - v.ancho * E / 2); });
+            return mejor;
+          }
+          function holguraEdificios(x, z) {   // distancia al edificio mas cercano (0 si esta dentro de uno)
+            var mejor = Infinity, polis = comp.poligonos || [], rango = 6 * E;
+            for (var q = 0; q < polis.length; q++) {
+              var P = polis[q]; if (x < P.x0 - rango || x > P.x1 + rango || z < P.z0 - rango || z > P.z1 + rango) continue;
+              if (enPoligono(x, z, P.pts)) return 0;
+              for (var k = 0, l = P.pts.length - 1; k < P.pts.length; l = k++) {
+                var ax = P.pts[l][0], az = P.pts[l][1], sx = P.pts[k][0] - ax, sz = P.pts[k][1] - az, l2 = sx * sx + sz * sz, t = l2 ? Math.max(0, Math.min(1, ((x - ax) * sx + (z - az) * sz) / l2)) : 0;
+                mejor = Math.min(mejor, Math.hypot(x - (ax + t * sx), z - (az + t * sz)));
+              }
+            }
+            return mejor;
+          }
+          function libre(x, z) {
+            if (!enPoligono(x, z, comp.limiteTerr)) return -1;
+            if (distCalzada(x, z) < 0.15 * E) return -1;
+            var hb = holguraEdificios(x, z); if (hb < 0.5 * E) return -1;
+            var bad = (comp.cajas || []).some(function (cj) { var dx = x - cj.cx, dz = z - cj.cz, lx = dx * cj.ux + dz * cj.uz, lz = dx * cj.vx + dz * cj.vz; return Math.abs(lx) < cj.hx + 0.8 * E && Math.abs(lz) < cj.hz + 0.8 * E; });
+            if (bad) return -1;
+            if ((comp.colisiones || []).some(function (cl) { return Math.hypot(x - cl.x, z - cl.z) < cl.radio + 0.8 * E; })) return -1;
+            return Math.min(hb, 6 * E);
+          }
+          var letreros = [], omitidos = [];
+          cruces.forEach(function (cr) {
+            var tA = tangente(cr.A, cr.x, cr.z), tB = tangente(cr.B, cr.x, cr.z), wA = cr.A.ancho * E, wB = cr.B.ancho * E, mejor = null;
+            [0.8, 1.8, 3.0].forEach(function (verge) {   // si a 0,8 m de la calzada no hay esquina libre, se prueba mas afuera (1,8 y 3 m)
+              if (mejor) return;
+              [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(function (sg) {
+                var x = cr.x + sg[0] * tA.dx * (wB / 2 + verge * E) + sg[1] * tB.dx * (wA / 2 + verge * E), z = cr.z + sg[0] * tA.dz * (wB / 2 + verge * E) + sg[1] * tB.dz * (wA / 2 + verge * E);
+                var sc = libre(x, z); if (sc >= 0 && (!mejor || sc > mejor.sc + 1e-6)) mejor = { x: x, z: z, sc: sc };
+              });
+            });
+            var nombres = [cr.A, cr.B].filter(function (v) { return !sinNombre(v.nombre); });
+            if (!mejor) { omitidos.push(cr.A.nombre + ' x ' + cr.B.nombre); return; }
+            letreros.push({ x: mejor.x, z: mejor.z, placas: nombres.map(function (v) { return { nombre: nombreMostrado(v.nombre), t: tangente(v, cr.x, cr.z) }; }) });
+          });
+          comp.letreros = letreros; comp.letrerosOmitidos = omitidos;
+          if (!letreros.length) return;
+          // 3) atlas de nombres (canvas): 2 columnas de 512 x 96 px
+          var nombresU = []; letreros.forEach(function (l) { l.placas.forEach(function (p) { if (nombresU.indexOf(p.nombre) < 0) nombresU.push(p.nombre); }); });
+          var CW = 512, CH = 96, cols = 2, filas = Math.ceil(nombresU.length / cols), cv = document.createElement('canvas'); cv.width = CW * cols; cv.height = CH * filas;
+          var cx2 = cv.getContext('2d'); cx2.textAlign = 'center'; cx2.textBaseline = 'middle';
+          nombresU.forEach(function (n, k) {
+            var col = k % cols, fila = Math.floor(k / cols), x0 = col * CW, y0 = fila * CH;
+            cx2.fillStyle = '#1D4E89'; cx2.fillRect(x0, y0, CW, CH); cx2.strokeStyle = '#FFFFFF'; cx2.lineWidth = 6; cx2.strokeRect(x0 + 5, y0 + 5, CW - 10, CH - 10);
+            var tam = 56; cx2.font = '700 ' + tam + 'px system-ui, sans-serif'; while (cx2.measureText(n).width > CW - 40 && tam > 20) { tam -= 2; cx2.font = '700 ' + tam + 'px system-ui, sans-serif'; }
+            cx2.fillStyle = '#FFFFFF'; cx2.fillText(n, x0 + CW / 2, y0 + CH / 2 + 3);
+          });
+          var tex = new THREE.CanvasTexture(cv); if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+          // 4) geometria: placas (cuatro vertices por cara, dos caras) y postes
+          var pP = [], pN = [], pU = [], pI = [], qP = [], qN = [], qC = [], qI = [], gris = new THREE.Color('#5A5E66');
+          function cuadro(P, N, UV, I, v, nx, nz, uv) { for (var k = 0; k < 4; k++) { P.push(v[k][0], v[k][1], v[k][2]); N.push(nx, 0, nz); UV.push(uv[k][0], uv[k][1]); } var b = P.length / 3 - 4; I.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+          letreros.forEach(function (l) {
+            l.placas.forEach(function (pl, k) {
+              var ax = pl.t.dx, az = pl.t.dz, nx = -az, nz = ax, cy = (ALTO_POSTE - 0.25 - k * (PLACA_H + 0.08)) * E, hl = PLACA_L / 2 * E, hh = PLACA_H / 2 * E, off = SEP * E;
+              var idx = nombresU.indexOf(pl.nombre), col = idx % cols, fila = Math.floor(idx / cols), u0 = col / cols, u1 = (col + 1) / cols, v1 = 1 - fila / filas, v0 = 1 - (fila + 1) / filas;
+              var cxp = l.x + nx * off, czp = l.z + nz * off;   // cara delantera (mira hacia +n)
+              cuadro(pP, pN, pU, pI, [[cxp - ax * hl, cy - hh, czp - az * hl], [cxp + ax * hl, cy - hh, czp + az * hl], [cxp + ax * hl, cy + hh, czp + az * hl], [cxp - ax * hl, cy + hh, czp - az * hl]], nx, nz, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+              var cxb = l.x - nx * off, czb = l.z - nz * off;   // cara trasera (mira hacia -n), texto en el mismo sentido para quien la ve de ese lado
+              cuadro(pP, pN, pU, pI, [[cxb + ax * hl, cy - hh, czb + az * hl], [cxb - ax * hl, cy - hh, czb - az * hl], [cxb - ax * hl, cy + hh, czb - az * hl], [cxb + ax * hl, cy + hh, czb + az * hl]], -nx, -nz, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+            });
+            // poste: caja 0,08 x 3 m
+            var g = new THREE.BoxGeometry(0.08 * E, ALTO_POSTE * E, 0.08 * E).toNonIndexed(), M = new THREE.Matrix4().makeTranslation(l.x, ALTO_POSTE * E / 2, l.z); g.applyMatrix4(M);
+            var a2 = g.attributes.position.array, n2 = g.attributes.normal.array, base = qP.length / 3;
+            for (var m = 0; m < a2.length; m++) { qP.push(a2[m]); qN.push(n2[m]); } for (var m2 = 0; m2 < a2.length / 3; m2++) { qC.push(gris.r, gris.g, gris.b); qI.push(base + m2); }
+            comp.colisiones.push({ x: l.x, z: l.z, radio: 0.4 * E });   // el poste es solido (se puede caminar a su lado, no atravesarlo)
+          });
+          var gPl = new THREE.BufferGeometry(); gPl.setAttribute('position', new THREE.Float32BufferAttribute(pP, 3)); gPl.setAttribute('normal', new THREE.Float32BufferAttribute(pN, 3)); gPl.setAttribute('uv', new THREE.Float32BufferAttribute(pU, 2)); gPl.setIndex(pI);
+          var mPl = new THREE.Mesh(gPl, new THREE.MeshBasicMaterial({ map: tex })); mPl.name = 'letreros-placas';
+          var gPo = new THREE.BufferGeometry(); gPo.setAttribute('position', new THREE.Float32BufferAttribute(qP, 3)); gPo.setAttribute('normal', new THREE.Float32BufferAttribute(qN, 3)); gPo.setAttribute('color', new THREE.Float32BufferAttribute(qC, 3));
+          var mPo = new THREE.Mesh(gPo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.2 })); mPo.name = 'letreros-postes';
+          var raizLet = crear('a-entity', {}, el); raizLet.object3D.add(mPl); raizLet.object3D.add(mPo);
+        })(this);
 
         // --- 12. Cartelito de ayuda ---
         this.hud = document.getElementById('hud-cuerpo');
@@ -4543,6 +4744,7 @@
         if (A.sol) { A.sol.color.copy(c.solD).lerp(c.solA, p); A.sol.intensity = 0.6 + (0.78 - 0.6) * p; }
         // Las calles se OSCURECEN con el atardecer (asfalto frio y oscuro): con luz y niebla naranjas el gris claro y el suelo quedaban del mismo color y se perdia su forma (aviso de Jose, 3-dic).
         var cal = this.el.getObject3D('calles'); if (cal) { if (!c.calD) { c.calD = cal.material.color.clone(); c.calA = new T.Color('#40424A'); } cal.material.color.copy(c.calD).lerp(c.calA, p); }
+        var pas = this.el.getObject3D('pasajes'); if (pas) { if (!c.pasD) { c.pasD = pas.material.color.clone(); c.pasA = new T.Color('#4A4A4C'); } pas.material.color.copy(c.pasD).lerp(c.pasA, p); }
         if (A.solEl) A.solEl.object3D.position.set(-1, 2 + (0.8 - 2) * p, 1);   // el sol baja: sombras de caras mas largas y calidas
         A.mezcla.value = p;
         A.primera = false;
