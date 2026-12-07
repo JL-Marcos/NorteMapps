@@ -537,7 +537,7 @@
         setInterval(function () {
           var cv = document.querySelector('a-scene').canvas; if (!cv) return;
           var q = location.search, m = [];
-          if (/[?&]gim=simple/.test(q)) m.push('gim=simple'); if (/[?&]radio=simple/.test(q)) m.push('radio=simple'); if (/[?&]res=/.test(q)) m.push('res=' + /[?&]res=([0-9.]+)/.exec(q)[1]);
+          var mg = /[?&]gim=(simple|color)/.exec(q), mrad = /[?&]radio=(simple|color)/.exec(q); if (mg) m.push('gim=' + mg[1]); if (mrad) m.push('radio=' + mrad[1]); if (/[?&]res=/.test(q)) m.push('res=' + /[?&]res=([0-9.]+)/.exec(q)[1]);
           dg.textContent = 'lienzo ' + cv.width + 'x' + cv.height + ' dpr ' + (window.devicePixelRatio || 1) + (m.length ? ' | ' + m.join(' ') : '');
         }, 1000);
       }
@@ -2039,16 +2039,18 @@
         // desproporcionados en relacion al barrio achicado: el bug que hacia "ver raro el mapa").
         // Pone una textura (archivo en activos/texturas/) sobre una pieza. w,h = tamano (unidades de escena) de su cara grande; tileReal = metros
         // reales que cubre una repeticion; emis > 0 la hace "autoiluminada" en esa proporcion (las salas son oscuras: sin esto un panel negro no se ve).
-        // MODO SIMPLE DE SALAS (solo para pruebas de fluidez en el telefono, pedido de Jose 7-dic; el juego por defecto no cambia):
-        //   ?gim=simple   -> gimnasio: paredes/suelo/peldanos a color liso (promedio de la textura, con su emision), fotos de la exposicion con brillo propio
-        //                    (material plano) y SIN las 8 luces puntuales (7 fotos + vecina; la vecina lleva emision propia en su lugar).
-        //   ?radio=simple -> radio (CECOF): paredes a color liso y SIN el foco ancho de la repisa (los otros dos focos se conservan).
+        // MODOS DE PRUEBA DE FLUIDEZ EN SALAS (pedido de Jose, 7-dic; el juego por defecto no cambia). Lo caro de las salas es calcular la luz por pixel, no la textura:
+        //   ?gim=simple   -> gimnasio: paredes, suelo y peldanos CONSERVAN su textura pero con material plano (sin calcular luz; ya eran casi autoiluminadas, con la misma
+        //                    emision de antes); fotos de la exposicion con brillo propio (material plano) y SIN las 8 luces puntuales (7 fotos + vecina; la vecina pasa a material plano y conserva sus colores).
+        //   ?gim=color    -> como simple, pero ademas SIN textura: color liso (promedio de la textura, con su emision).
+        //   ?radio=simple -> radio (CECOF): paredes con su textura y material plano (conserva los 3 focos). ?radio=color -> paredes a color liso y sin el foco ancho de la repisa.
         //   ?res=0.5      -> multiplica por 0,5 la resolucion del lienzo (entre 0,25 y 1); se ve algo mas blando. Con &stats=1 se muestra el tamano real del lienzo.
-        var SIMPLE_GIM = /[?&]gim=simple/.test(location.search), SIMPLE_RADIO = /[?&]radio=simple/.test(location.search);
+        var MODO_GIM = (/[?&]gim=(simple|color)/.exec(location.search) || [])[1] || '', MODO_RADIO = (/[?&]radio=(simple|color)/.exec(location.search) || [])[1] || '';
+        var SIMPLE_GIM = !!MODO_GIM;
         function texturar(el, url, tileReal, w, h, emis, simple) {
           function poner() {
             var mesh = el.getObject3D('mesh'); if (!mesh) return;
-            if (simple) {
+            if (simple === 'color') {
               // color promedio de la textura (reducida a 8x8) en vez de la textura: sin muestreo de imagen en el fragmento
               var im = new Image();
               im.onload = function () {
@@ -2069,6 +2071,8 @@
               mesh.material.map = t; mesh.material.color.set('#ffffff');
               if (emis) { mesh.material.emissive.set('#ffffff'); mesh.material.emissiveMap = t; mesh.material.emissiveIntensity = emis; }
               mesh.material.needsUpdate = true;
+              // modo simple: la misma textura, pero con material plano (sin calcular luz); el brillo de la emision pasa a ser el color del material
+              if (simple === 'simple' && emis) mesh.material = new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(emis, emis, emis) });
             });
           }
           if (el.getObject3D('mesh')) poner(); else el.addEventListener('loaded', poner);
@@ -2110,7 +2114,7 @@
         function construirSalaCecof(salida, radioData) {
           var sala = crear('a-entity', { position: SALA_CECOF.x + ' ' + SALA_CECOF.y + ' ' + SALA_CECOF.z });
           raicesSala.push(sala);
-          var dim = construirCaja(8, 4, sala, SALA_CECOF, { pared: { url: 'activos/texturas/panel.jpg', tile: 1.6, emis: 0.45 }, simple: SIMPLE_RADIO });   // 8x4 METROS REALES; muros de panel acustico
+          var dim = construirCaja(8, 4, sala, SALA_CECOF, { pared: { url: 'activos/texturas/panel.jpg', tile: 1.6, emis: 0.45 }, simple: MODO_RADIO });   // 8x4 METROS REALES; muros de panel acustico
           // CARTEL junto a la puerta de salida (idea de Jose, 2-dic): avisa que la funcion del gimnasio se abre al traer los 9 relatos a la radio
           // (el tutorial solo explica el cassette y como se coloca; el cartel, la mision). Sin tildes ni enie: la fuente de texto de A-Frame (mozillavr) no las dibuja.
           (function () {
@@ -2358,7 +2362,7 @@
             position: MESON_ON ? ('0.4 ' + (3.7 * escala) + ' ' + (-0.8 * escala)) : ((1.4 * escala) + ' ' + (3.7 * escala) + ' ' + (1.3 * escala))
           }, sala);
           crear('a-entity', { id: 'objetivo-rack', position: xPared + ' ' + repY + ' ' + repZ }, sala);
-          if (!SIMPLE_RADIO) crear('a-entity', {
+          if (MODO_RADIO !== 'color') crear('a-entity', {
             light: 'type: spot; color: #FFFFFF; intensity: 2.4; angle: 70; penumbra: 0.5; decay: 1; distance: ' + (10 * escala) + '; target: #objetivo-rack',
             position: (2.2 * escala) + ' ' + (3.6 * escala) + ' ' + repZ
           }, sala);
@@ -2382,7 +2386,7 @@
             fondoReal: vg.largo, puertaX: PUERTA_GIM_X * escala,
             pared: { url: 'activos/texturas/pared-gimnasio.jpg', tile: 3, emis: 0.4 },
             suelo: { url: 'activos/texturas/piso-gimnasio.jpg', tile: 3, emis: 0.3 },
-            simple: SIMPLE_GIM
+            simple: MODO_GIM
           });
           // El mural se mantiene en 6 m de ancho; con el recorte (1600x606) mide 2,27 m de alto y su borde superior queda a 2,57 m,
           // por debajo de los tableros de basquetbol (2,9 m).
@@ -2452,7 +2456,7 @@
             if (/[?&]vecinos=no/.test(location.search)) return;
             var E = escala, acc = { pos: [], nor: [], col: [] }, vx = 2.6 * E, vz = 5.2 * E;
             figuraVecino(acc, vx, vz, Math.atan2(-(9 * E - vz), -vx), { rop: '#3E5C76', pant: '#23262B', piel: '#C99A74', pelo: '#2B1D14', largo: true, alto: 1.0 }, E);
-            var raizG = crear('a-entity', {}, sala); var mG = mallaVecinos(acc, SIMPLE_GIM ? 0x666666 : 0x000000); mG.name = 'vecino-gimnasio'; raizG.object3D.add(mG);
+            var raizG = crear('a-entity', {}, sala); var mG = mallaVecinos(acc, 0x000000); if (SIMPLE_GIM) mG.material = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xB4B4B4 }); mG.name = 'vecino-gimnasio'; raizG.object3D.add(mG);
             if (!SIMPLE_GIM) crear('a-entity', { light: 'type: point; color: #FFF1D6; intensity: 2.6; distance: ' + (4 * E) + '; decay: 1', position: (vx + 0.5 * E) + ' ' + (1.9 * E) + ' ' + (vz + 1.3 * E) }, raizG);
             var zonaG = crear('a-box', { width: 0.9 * E, height: 2.1 * E, depth: 0.9 * E, position: vx + ' ' + (1.05 * E) + ' ' + vz, material: 'opacity: 0; transparent: true; depthWrite: false' }, raizG);
             hacerInteractivo(zonaG, function () {
@@ -2500,7 +2504,7 @@
           for (var g = 0; g < 4; g++) {
             var h = 0.4 * (4 - g) * escala;
             var peldano = crear('a-box', { width: 0.8 * escala, height: h, depth: 8 * escala, position: (xPared + (0.4 + g * 0.8) * escala) + ' ' + (h / 2) + ' ' + zCine, color: '#B98B5A' }, sala);
-            texturar(peldano, 'activos/texturas/pared-gimnasio.jpg', 1.5, 0.8 * escala, 8 * escala, 0.25, SIMPLE_GIM);
+            texturar(peldano, 'activos/texturas/pared-gimnasio.jpg', 1.5, 0.8 * escala, 8 * escala, 0.25, MODO_GIM);
           }
           // PANTALLA enfrente de las gradas (pared derecha, mirando hacia ellas). Bloqueada (gris, sin clic) hasta reunir los 9 relatos; al
           // completarse se desbloquea y un clic reproduce el documental.
