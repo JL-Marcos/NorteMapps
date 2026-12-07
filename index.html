@@ -537,7 +537,7 @@
         setInterval(function () {
           var cv = document.querySelector('a-scene').canvas; if (!cv) return;
           var q = location.search, m = [];
-          var mg = /[?&]gim=(simple|color)/.exec(q), mrad = /[?&]radio=(simple|color)/.exec(q); if (mg) m.push('gim=' + mg[1]); if (mrad) m.push('radio=' + mrad[1]); var mrf = /[?&]radiofocos=([a-z,]*)/.exec(q); if (mrf) m.push('radiofocos=' + (mrf[1] || '-')); if (/[?&]res=/.test(q)) m.push('res=' + /[?&]res=([0-9.]+)/.exec(q)[1]);
+          var mg = /[?&]gim=(simple|color)/.exec(q), mrad = /[?&]radio=(simple|color)/.exec(q); if (mg) m.push('gim=' + mg[1]); if (mrad) m.push('radio=' + mrad[1]); var mrf = /[?&]radiofocos=([a-z,]*)/.exec(q); if (mrf) m.push('radiofocos=' + (mrf[1] || '-')); if (/[?&]radiofoco=guia/.test(q)) m.push('radiofoco=guia'); if (/[?&]res=/.test(q)) m.push('res=' + /[?&]res=([0-9.]+)/.exec(q)[1]);
           dg.textContent = 'lienzo ' + cv.width + 'x' + cv.height + ' dpr ' + (window.devicePixelRatio || 1) + (m.length ? ' | ' + m.join(' ') : '');
         }, 1000);
       }
@@ -2050,7 +2050,11 @@
         // ?radiofocos=cassette,meson,repisa -> deja encendidos SOLO los focos de la radio nombrados (cassette = el del cassette del tutorial; meson = radio, mapa y microfono;
         //   repisa = los relatos). ?radiofocos=no apaga los tres. Sin el parametro: los tres (salvo radio=color, que quita el de la repisa). Solo para pruebas de fluidez.
         var RADIOFOCOS = (/[?&]radiofocos=([a-z,]*)/.exec(location.search) || [])[1];
-        function focoRadio(nombre) { return RADIOFOCOS === undefined ? (nombre !== 'repisa' || MODO_RADIO !== 'color') : RADIOFOCOS.split(',').indexOf(nombre) >= 0; }
+        // ?radiofoco=guia (propuesta de Jose, 7-dic): el unico foco de la radio es el del cassette del tutorial y se APAGA al tomar el cassette (si el tutorial ya se hizo, ni se crea);
+        //   sin focos en meson y repisa. A cambio, la radio y las cajas de los relatos llevan brillo propio (?radiobrillo=0.9 ajusta la radio; 0,5 se ve pálida). Reiniciar vuelve a encender el del cassette.
+        var RADIOGUIA = /[?&]radiofoco=guia/.test(location.search);
+        var RADIO_BRILLO = parseFloat((/[?&]radiobrillo=([0-9.]+)/.exec(location.search) || [])[1]) || 0.9;
+        function focoRadio(nombre) { if (RADIOGUIA) return nombre === 'cassette' && tutEstado() === ''; return RADIOFOCOS === undefined ? (nombre !== 'repisa' || MODO_RADIO !== 'color') : RADIOFOCOS.split(',').indexOf(nombre) >= 0; }
         function texturar(el, url, tileReal, w, h, emis, simple) {
           function poner() {
             var mesh = el.getObject3D('mesh'); if (!mesh) return;
@@ -2208,6 +2212,16 @@
             var marcaRadio = crear('a-entity', { position: MESON_ON ? ((RADIO_X * E) + ' ' + (radioY * E) + ' ' + (MES.z * E)) : ('0 0 ' + (-1 * escala)) }, sala);
             if (!MESON_ON) crear('a-box', { width: 0.6 * escala, height: 1 * escala, depth: 0.5 * escala, position: '0 ' + (0.5 * escala) + ' 0', color: '#9C7A54' }, marcaRadio);
             var modeloRadio = crear('a-entity', { 'gltf-model': '#radio', position: '0 ' + (MESON_ON ? 0 : 1 * escala) + ' 0', scale: (2 * escala) + ' ' + (2 * escala) + ' ' + (2 * escala), class: 'clickable' }, marcaRadio);
+            if (RADIOGUIA) modeloRadio.addEventListener('model-loaded', function () {   // sin el foco del meson, la radio conserva su color con brillo propio
+              modeloRadio.object3D.traverse(function (o) {
+                if (!o.isMesh || !o.material) return;
+                (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) {
+                  if (!m.emissive) return;
+                  if (m.map) { m.emissiveMap = m.map; m.emissive.set('#ffffff'); } else m.emissive.copy(m.color);
+                  m.emissiveIntensity = RADIO_BRILLO; m.needsUpdate = true;
+                });
+              });
+            });
             modeloRadio.addEventListener('mouseenter', function () { modeloRadio.sceneEl.canvas.style.cursor = 'pointer'; modeloRadio.object3D.scale.setScalar(2.2 * escala); });
             modeloRadio.addEventListener('mouseleave', function () { modeloRadio.sceneEl.canvas.style.cursor = ''; modeloRadio.object3D.scale.setScalar(2 * escala); });
             modeloRadio.addEventListener('click', function () {
@@ -2268,7 +2282,7 @@
           }
           var zMuroFondo = -dim.fondo / 2 + dim.grosor / 2 + 0.03 * E;   // delante del muro de la puerta opuesta (el del fondo), no dentro
           var cartelTut = cartelCanvas(3.8, 1.75, 1200, dibujarTutorial, '0 ' + (3.05 * E) + ' ' + zMuroFondo);
-          function ocultarCassTut() { cassT.setAttribute('visible', false); cassT.querySelectorAll('.clickable').forEach(function (h) { h.classList.remove('clickable'); }); }
+          function ocultarCassTut() { if (RADIOGUIA && luzCassTut && luzCassTut.parentNode) luzCassTut.parentNode.removeChild(luzCassTut); cassT.setAttribute('visible', false); cassT.querySelectorAll('.clickable').forEach(function (h) { h.classList.remove('clickable'); }); }
           if (tutEstado() !== '') ocultarCassTut();
           else {
             cassT.addEventListener('mouseenter', function () { cassT.sceneEl.canvas.style.cursor = 'pointer'; cassT.object3D.scale.setScalar(2.9); });
@@ -2279,7 +2293,7 @@
             });
           }
           crear('a-entity', { id: 'objetivo-tut', position: (2.5 * escala) + ' ' + (0.6 * escala) + ' ' + (-2 * escala) }, sala);
-          if (focoRadio('cassette')) crear('a-entity', { light: 'type: spot; color: #FFF1D6; intensity: 2.2; angle: 28; penumbra: 0.5; decay: 1; distance: ' + (10 * escala) + '; target: #objetivo-tut', position: (1.2 * escala) + ' ' + (3.7 * escala) + ' ' + (-0.5 * escala) }, sala);
+          var luzCassTut = !focoRadio('cassette') ? null : crear('a-entity', { light: 'type: spot; color: #FFF1D6; intensity: 2.2; angle: 28; penumbra: 0.5; decay: 1; distance: ' + (10 * escala) + '; target: #objetivo-tut', position: (1.2 * escala) + ' ' + (3.7 * escala) + ' ' + (-0.5 * escala) }, sala);
           window.addEventListener('norte-maps:tutorial', function () { cartelTut.redibujar(); });
 
           // La REPISA (activos/texturas/repisa.png, con transparencia) cuelga de la pared izquierda y los relatos van DENTRO de sus dos
@@ -2333,6 +2347,7 @@
             var y = repY + repH * (0.5 - HUECOS_Y[fila]) + 0.10 * escala;          // un poco sobre el centro del hueco; el nombre queda debajo
             var ranura = crear('a-entity', { position: (xPared + 0.05 * escala) + ' ' + y + ' ' + z, rotation: '0 90 0', scale: '1.8 1.8 1.8' }, sala);
             var caja = crear('a-box', { width: 0.1 * escala, height: 0.16 * escala, depth: 0.03 * escala, color: '#6B6B66' }, ranura);
+            if (RADIOGUIA) caja.setAttribute('material', 'shader', 'flat');   // brillo propio: sin foco sobre la repisa, el color no depende de la luz
             crear('a-entity', {
               text: 'value: ' + p.nombre + '; align: center; color: #F2E6CF; width: ' + (1.0 * escala),
               position: '0 ' + (-0.13 * escala) + ' ' + (0.02 * escala)
