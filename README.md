@@ -243,7 +243,7 @@ Lo que queda, en el orden en que pienso abordarlo:
 - Subtítulos: oír de nuevo los pasajes dudosos (la cancha, «chanchar» en comida rápida, «entrenamiento de boxeo» en el gimnasio y dos puntos de locomoción) y comprobar de oído la sincronía de «casas»: el texto es mío, y los guiones del texto marcan la otra voz (en el subtítulo aparece con «–» al inicio), pero tres pasajes de esa otra voz (0:24–0:30, 0:51 y 1:25) tienen tiempos estimados, porque la transcripción automática no la oyó, y dos duran menos de medio segundo en pantalla.
 - Reducir el peso de los relatos (33,3 MB): ya preparé versiones comprimidas de los primeros, pero falta escucharlas, elegir una y reemplazar los archivos; «casas» (7,1 MB) aún no tiene versión comprimida.
 - Probar la versión actual en el Huawei, el iPhone y la tablet: colectivo, relatos en cola, sonidos de basura, territorio nuevo y casas nuevas.
-- Decidir si se trazan los pasajes interiores de la foto (Tierra Amarilla, Visviri, Aguas Blancas, Pasaje Chañihuin) y si se aumenta la densidad de casas arriba a la izquierda.
+- Decidir si se trazan los pasajes interiores de la foto (Tierra Amarilla, Visviri, Aguas Blancas, Pasaje Chaihuín) y si se aumenta la densidad de casas arriba a la izquierda.
 - La avenida Pedro Aguirre Cerda está algo más alta que el barrio; el juego es plano (decidir si se agrega una vereda o talud).
 - Confirmar el permiso de las personas de las fotos de la exposición.
 - Confirmar el origen y la licencia del audio «maqueta 5» (usado en el auto) y escuchar cómo suena el bucle y la bocina.

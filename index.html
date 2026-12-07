@@ -874,6 +874,19 @@
           );
         }
         this.aEscena = aEscena;
+        // BASURERO DEL CECOF (Jose, 6-dic: «lo dejaria en el espacio entre la casa verde y el CECOF, mirando del frente al lado izquierdo»). El punto del basurero cercano al CECOF
+        // viene de los datos de la Cooperativa (que no se tocan): aqui se corre EN MEMORIA a la vereda del lado izquierdo del frente del CECOF (hacia el sur-oeste), a ~3 m del borde de la calzada
+        // y ~3,4 m del muro, entre el CECOF y la casa verde n.o 254. Metros reales desde el gimnasio (x este, z sur). ?basurerocecof=orig lo deja donde estaba (a la derecha de la puerta).
+        var BASURERO_CECOF_M = { x: -5, z: 30 };
+        (function () {
+          if (/[?&]basurerocecof=orig/.test(location.search)) return;
+          var pc = datos.puntos.filter(function (pp) { return pp.nombre === 'cecof'; })[0]; if (!pc) return;
+          var cq = aEscena(pc.lon, pc.lat), mejor = null, md = Infinity;
+          datos.reciclaje.forEach(function (r) { if (r.tipo !== 'naturaleza') return; var q = aEscena(r.lon, r.lat), d = Math.hypot(q.x - cq.x, q.y - cq.y); if (d < md) { md = d; mejor = r; } });
+          if (!mejor || md > 20 * escala) return;
+          mejor.lon = origen.lon + BASURERO_CECOF_M.x / (RAD * RADIO_TIERRA * cosLat);
+          mejor.lat = origen.lat - BASURERO_CECOF_M.z / (RAD * RADIO_TIERRA);
+        })();
 
         // --- 2b. LIMITE DEL TERRITORIO (2-dic/3-dic, decidido por Jose con dos fotos aereas del barrio) ---
         // El poligono del mapa (Google My Maps) pasaba por calle Isabel Rodas, cortaba el humedal por el medio, dejaba fuera la Av. Pedro Aguirre Cerda
@@ -1019,13 +1032,22 @@
         // Cooperativa, o sea que los ninos no los incluyeron en su recorrido. Se dibujan con un gris mas calido y angosto para distinguirlos de las calles.
         // Trazados A OJO sobre la foto registrada (4,69 px/m; calzan con las calles del juego a +-3-8 m): son ESTIMADOS, no medidos. Metros reales desde el gimnasio (x este, z sur).
         // El Pje Tacora continua el tramo que ya existe en los datos (termina en Chuquicamata). ?pasajes=no los quita (y a sus letreros).
+        // (7-dic, correccion de Jose) Nombres que se muestran: en los datos de OpenStreetMap la calle figura como «Mamina» (sin tilde ni enie) y el nombre correcto es «Mamiña». No se edita el archivo de datos
+        // (es la fuente real): se corrige al mostrar (placas de los cruces y nombre pintado en la calle). Si aparece otro nombre mal escrito, se agrega aqui.
+        var NM_NOMBRES_FIX = { 'mamina': 'Mamiña' };
+        window.nmNombre = function (n) { var f = NM_NOMBRES_FIX[String(n).toLowerCase()]; return f || n; };
         var PASAJES_ON = !/[?&]pasajes=no/.test(location.search), COLOR_PASAJE = '#8B8576';
         var PASAJES = PASAJES_ON ? [
           { nombre: "Pje Tacora", ancho: 5.5, pts: [[110.8, 137.8], [97.5, 174.8], [78.6, 205.5], [64.4, 234.4]] },
           { nombre: "Tierra Amarilla", ancho: 4.8, pts: [[97.6, 174.6], [130.6, 190.6]] },
           { nombre: "Visviri", ancho: 4.8, pts: [[78.7, 205.4], [109.3, 220.0]] },
           { nombre: "Aguas Blancas", ancho: 5.5, pts: [[25.5, 205.4], [62.3, 233.3], [105.0, 256.3]] },
-          { nombre: "Pje Chañihuin", ancho: 4.5, pts: [[204.8, 200.9], [223.3, 180.6], [234.6, 163.5]] }
+          { nombre: "Pje Chaihuín", ancho: 4.5, pts: [[204.8, 200.9], [223.3, 180.6], [234.6, 163.5]] },
+          // Santiago (6-dic, pedido de Jose: «la calle Santiago, donde junta la calle La Union, Rancagua y Pedro Aguirre Cerda», con el mismo principio que los demas pasajes: color ligeramente distinto).
+          // Trazado de OpenStreetMap (via 103416555 «Calle Santiago», tipo residential), leido el 6-dic; se simplifico (se quitaron 2 vertices a menos de 5 m) y el inicio se llevo al final de La Union
+          // del juego (a 4 m del extremo de OSM). Termina dentro de la calzada de la avenida (a 6 m de su eje). Ancho 5,5 m: decision mia, no medida. Va AL FINAL de la lista para no cambiar el sorteo
+          // de las casas de los demas pasajes. OJO: la Rancagua del juego termina a 10,8 m de Santiago (en OSM la cruza); no se extendio.
+          { nombre: "Santiago", ancho: 5.5, pts: [[311.9, 105.7], [348.8, 125.4], [381.7, 147.7], [393.7, 155.2]] }
         ] : [];
         PASAJES.forEach(function (q) { q.puntos = q.pts.map(function (c) { return new THREE.Vector2(c[0] * escala, c[1] * escala); }); });
         this.PASAJES = PASAJES;
@@ -1048,7 +1070,7 @@
           if (angulo < -90) angulo += 180;
           var ancho = Math.min(anchoCalle * 2.7, c.largo * 0.9);
           crear('a-entity', {
-            text: 'value: ' + c.nombre + '; align: center; anchor: center; color: #F5F5F5; width: ' + ancho,
+            text: 'value: ' + window.nmNombre(c.nombre) + '; align: center; anchor: center; color: #F5F5F5; width: ' + ancho,
             position: ((c.a.x + c.b.x) / 2) + ' 0.05 ' + ((c.a.y + c.b.y) / 2),
             rotation: '-90 0 ' + angulo
           });
@@ -1245,9 +1267,9 @@
         // una casa de relleno o de la foto (no las de OpenStreetMap) que pisa un pasaje se descarta al construirla; ?pasajescasas=1 las deja
         var QUITADAS_PASAJES = { n: 0, reales: 0, ids: [] };
         this.quitadasPasajes = QUITADAS_PASAJES;
-        function pisaPasaje(contorno) {
+        function pisaPasaje(contorno, margenM) {
           if (!segsPasajes.length) return false;
-          var n = contorno.length, margen = 0.3 * escala;
+          var n = contorno.length, margen = (margenM === undefined ? 0.3 : margenM) * escala;
           for (var i = 0; i < n; i++) {
             var A = contorno[i], B = contorno[(i + 1) % n], L = Math.hypot(B.x - A.x, B.y - A.y), pasos = Math.max(1, Math.ceil(L / (0.5 * escala)));
             for (var k = 0; k <= pasos; k++) {
@@ -1264,6 +1286,73 @@
               var xx = sq[0] + (sq[2] - sq[0]) * k2 / 12, zz = sq[1] + (sq[3] - sq[1]) * k2 / 12, dentro = false;
               for (var a2 = 0, b2 = n - 1; a2 < n; b2 = a2++) if ((contorno[a2].y > zz) !== (contorno[b2].y > zz) && xx < (contorno[b2].x - contorno[a2].x) * (zz - contorno[a2].y) / (contorno[b2].y - contorno[a2].y) + contorno[a2].x) dentro = !dentro;
               if (dentro) return true;
+            }
+          }
+          return false;
+        }
+        // ORDENAR LAS CASAS ALREDEDOR DE LOS PASAJES (Jose, 6-dic: «ordenaria mejor las casas alrededor de los pasajes nuevos, hay una casa sobre el pasaje Tacora»).
+        // En vez de borrar la casa que pisa un pasaje (como se hacia con las de relleno), se la CORRE en la direccion perpendicular al pasaje hasta dejarle 0,6 m de vereda
+        // (hasta 4 m; la huella real de OpenStreetMap n.o 39, que estaba sobre el Pje Tacora, necesita ~2 m). Solo vale si el nuevo sitio no queda sobre otra casa ya construida;
+        // si no hay sitio, la de relleno se descarta y la real se deja donde esta (se cuenta). El contorno se modifica en el sitio. ?pasajescasas=1 apaga todo esto.
+        function enPolig(x, z, P) { var d = false; for (var a = 0, b = P.length - 1; a < P.length; b = a++) { if ((P[a][1] > z) !== (P[b][1] > z) && x < (P[b][0] - P[a][0]) * (z - P[a][1]) / (P[b][1] - P[a][1]) + P[a][0]) d = !d; } return d; }
+        function pisaOtraCasa(pts) {   // pts = [[x,z],...] de la casa candidata contra las ya construidas (polisEdif), con 0,3 m de aire
+          var xs = pts.map(function (q) { return q[0]; }), zs = pts.map(function (q) { return q[1]; }), aire = 0.3 * escala;
+          var x0 = Math.min.apply(null, xs) - aire, x1 = Math.max.apply(null, xs) + aire, z0 = Math.min.apply(null, zs) - aire, z1 = Math.max.apply(null, zs) + aire;
+          for (var k = 0; k < polisEdif.length; k++) {
+            var P = polisEdif[k]; if (P.x1 < x0 || P.x0 > x1 || P.z1 < z0 || P.z0 > z1) continue;
+            for (var i = 0; i < pts.length; i++) {
+              var A = pts[i], B = pts[(i + 1) % pts.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]), pasos = Math.max(1, Math.ceil(L / (0.4 * escala)));
+              for (var s = 0; s <= pasos; s++) if (enPolig(A[0] + (B[0] - A[0]) * s / pasos, A[1] + (B[1] - A[1]) * s / pasos, P.pts)) return true;
+            }
+            for (var j = 0; j < P.pts.length; j++) if (enPolig(P.pts[j][0], P.pts[j][1], pts)) return true;
+          }
+          return false;
+        }
+        // plan B para una huella REAL que no se puede correr: se recorta con la recta paralela al eje del pasaje (a medio ancho + 0,6 m), conservando el lado donde esta la casa;
+        // solo si queda al menos el 55 % de su area (si no, se deja como esta). Devuelve la fraccion de area conservada o 0.
+        function recortarPasaje(contorno) {
+          function area(P) { var s = 0; for (var i = 0; i < P.length; i++) { var a = P[i], b = P[(i + 1) % P.length]; s += a.x * b.y - b.x * a.y; } return Math.abs(s) / 2; }
+          var cxm = 0, czm = 0; contorno.forEach(function (q) { cxm += q.x; czm += q.y; }); cxm /= contorno.length; czm /= contorno.length;
+          var mejorS = null, mejorD = Infinity;
+          segsPasajes.forEach(function (sp) {
+            var px = sp[2] - sp[0], pz = sp[3] - sp[1], l2 = px * px + pz * pz, t = l2 ? Math.max(0, Math.min(1, ((cxm - sp[0]) * px + (czm - sp[1]) * pz) / l2)) : 0, d = Math.hypot(cxm - (sp[0] + t * px), czm - (sp[1] + t * pz));
+            if (d < mejorD) { mejorD = d; mejorS = sp; }
+          });
+          if (!mejorS) return 0;
+          var px = mejorS[2] - mejorS[0], pz = mejorS[3] - mejorS[1], L = Math.hypot(px, pz) || 1, nx = -pz / L, nz = px / L;
+          var lado = ((cxm - mejorS[0]) * nx + (czm - mejorS[1]) * nz) >= 0 ? 1 : -1, c0 = (mejorS[4] + 0.6 * escala);
+          function f(q) { return lado * ((q.x - mejorS[0]) * nx + (q.y - mejorS[1]) * nz) - c0; }   // >= 0: lado de la casa, fuera del corredor
+          var out = [];
+          for (var i = 0; i < contorno.length; i++) {
+            var A = contorno[i], B = contorno[(i + 1) % contorno.length], fa = f(A), fb = f(B);
+            if (fa >= 0) out.push(new THREE.Vector2(A.x, A.y));
+            if ((fa >= 0) !== (fb >= 0)) { var t = fa / (fa - fb); out.push(new THREE.Vector2(A.x + (B.x - A.x) * t, A.y + (B.y - A.y) * t)); }
+          }
+          if (out.length < 3 || area(out) < 0.55 * area(contorno)) return 0;
+          var fr = area(out) / area(contorno);
+          contorno.length = 0; out.forEach(function (q) { contorno.push(q); });
+          return fr;
+        }
+        function despejarPasaje(contorno) {
+          var cxm = 0, czm = 0; contorno.forEach(function (q) { cxm += q.x; czm += q.y; }); cxm /= contorno.length; czm /= contorno.length;
+          var mejorS = null, mejorD = Infinity;
+          segsPasajes.forEach(function (sp) {
+            var px = sp[2] - sp[0], pz = sp[3] - sp[1], l2 = px * px + pz * pz, t = l2 ? Math.max(0, Math.min(1, ((cxm - sp[0]) * px + (czm - sp[1]) * pz) / l2)) : 0, d = Math.hypot(cxm - (sp[0] + t * px), czm - (sp[1] + t * pz));
+            if (d < mejorD) { mejorD = d; mejorS = sp; }
+          });
+          if (!mejorS) return false;
+          var px = mejorS[2] - mejorS[0], pz = mejorS[3] - mejorS[1], L = Math.hypot(px, pz) || 1, nx = -pz / L, nz = px / L;
+          for (var d = 0.25; d <= 4.001; d += 0.25) {
+            var opciones = [1, -1].map(function (sg) {
+              var mov = contorno.map(function (q) { return new THREE.Vector2(q.x + sg * nx * d * escala, q.y + sg * nz * d * escala); });
+              return { sg: sg, mov: mov };
+            });
+            for (var o = 0; o < opciones.length; o++) {
+              var mv = opciones[o].mov;
+              if (pisaPasaje(mv, 0.6)) continue;
+              if (pisaOtraCasa(mv.map(function (q) { return [q.x, q.y]; }))) continue;
+              contorno.forEach(function (q, i) { q.x = mv[i].x; q.y = mv[i].y; });
+              return d;
             }
           }
           return false;
@@ -1368,12 +1457,171 @@
             edifExtra.push({ tipo: 'relleno', nombre: '', alto: 3.1, real: false, pts: esq });
           });
         }
+        // CASAS ALREDEDOR DE LOS PASAJES (prueba pedida por Jose, 6-dic, opcion 1): en la foto satelital los pasajes van entre dos filas de techos pegados al borde; en el juego
+        // quedaban en descampado. Se genera UNA fila de lotes a cada lado de cada pasaje (ancho 5,5-8 m a lo largo del pasaje, fondo 8-11 m, 0,8 m de vereda, 0,4-1 m entre lotes),
+        // mirando al pasaje. INVENTADAS (relleno), como las demas. Se agregan al FINAL de edifExtra, asi el n.o k de las casas anteriores no cambia. Se descartan las que quedan
+        // sobre una calle o pasaje, fuera del territorio, sobre un punto de interes o (al construir) sobre otra casa. ?casaspasajes=no las quita.
+        var CASAS_PASAJES_STATS = this.casasPasajes = { candidatas: 0, construidas: 0, rechazadasLugar: 0, rechazadasSolape: 0, porPasaje: {}, grupos: {} };
+        if (PASAJES.length && !/[?&]casaspasajes=no/.test(location.search)) {
+          var mLon4 = 1 / (RAD * RADIO_TIERRA * cosLat), mLat4 = 1 / (RAD * RADIO_TIERRA), limP = this.limiteTerr, rp = rngK(777001);
+          var poiP = [];
+          (datos.puntos || []).forEach(function (pt) { if (pt.lon != null) { var q = aEscena(pt.lon, pt.lat); poiP.push([q.x / escala, q.y / escala]); } });
+          (datos.reciclaje || []).forEach(function (r) { if (r.lon != null) { var q = aEscena(r.lon, r.lat); poiP.push([q.x / escala, q.y / escala]); } });
+          var dentroTerrP = function (x, z) { var d = false; for (var a1 = 0, b1 = limP.length - 1; a1 < limP.length; b1 = a1++) { if ((limP[a1][1] > z) !== (limP[b1][1] > z) && x < (limP[b1][0] - limP[a1][0]) * (z - limP[a1][1]) / (limP[b1][1] - limP[a1][1]) + limP[a1][0]) d = !d; } return d; };
+          // Por cada hueco (lado, tramo, posicion, fila) se proponen hasta 3 casas de tamano decreciente (grande, mediana, chica) en el MISMO grupo; al construir se acepta la primera
+          // que no choca con otra casa y las demas del grupo se saltan. Fila 2 = detras de la fila 1 (como en la foto, donde hay lotes de dos fondos). ?casaspasajes=1: una sola fila, solo tamano grande.
+          var soloUna = /[?&]casaspasajes=1/.test(location.search), nGrupo = 0, TAM = soloUna ? [1] : [1, 0.75, 0.55];
+          // (6-dic, pedido de Jose, hipotesis suya: «los tamanos son lo que le da la irregularidad que viste en las referencias aereas») Los lotes ya no son de un solo tamano: el ancho se sortea entre
+          // angostos (4,2-5,6 m, 30 %), medianos (5,6-8,2 m, 45 %) y anchos (8,2-12 m, 25 %); el fondo entre 6,5 y 13 m; el retranqueo respecto del pasaje entre 0,5 y 2,2 m (asi las fachadas se
+          // escalonan en vez de formar una linea); el hueco entre lotes de 0,2 a 1,4 m. La fila 2 sortea sus lotes por su cuenta (antes repetia los de la fila 1) y arranca a ~11,3 m del borde del pasaje
+          // (fondo medio de la fila 1); si choca con una casa de la fila 1 se prueba el tamano menor y, si ninguno cabe, queda sin casa. Siguen orientadas al pasaje (ortogonales). ?casastam=fijo usa los
+          // tamanos y huecos de antes (5,5-8 x 8-11 m, 0,8 m de vereda).
+          var FIJO = /[?&]casastam=fijo/.test(location.search);
+          function sorteoLote() {
+            if (FIJO) return { w: 5.5 + rp() * 2.5, d: 8 + rp() * 3, gap: 0.4 + rp() * 0.6, ret: 0.8 };
+            var r = rp(), w = r < 0.3 ? 4.2 + rp() * 1.4 : r < 0.75 ? 5.6 + rp() * 2.6 : 8.2 + rp() * 3.8;
+            return { w: w, d: 6.5 + rp() * 6.5, gap: 0.2 + rp() * 1.2, ret: 0.5 + rp() * 1.7 };
+          }
+          PASAJES.forEach(function (q) {
+            var pts = q.pts, medio = q.ancho / 2;
+            [1, -1].forEach(function (lado) {
+              for (var sgi = 0; sgi < pts.length - 1; sgi++) {
+                var ax = pts[sgi][0], az = pts[sgi][1], bx = pts[sgi + 1][0], bz = pts[sgi + 1][1], L = Math.hypot(bx - ax, bz - az);
+                var ux = (bx - ax) / L, uz = (bz - az) / L, nx = -uz * lado, nz = ux * lado, ang = Math.atan2(uz, ux), ca = Math.cos(ang), sa = Math.sin(ang);
+                for (var fila = 0; fila < (soloUna ? 1 : 2); fila++) {
+                  var s = 0.8;
+                  while (s < L - 0.8) {
+                    var lt = sorteoLote(), w = lt.w, d = lt.d, nGr = ++nGrupo;
+                    TAM.forEach(function (f) {
+                      var w2 = w * f, d2 = d * (f === 1 ? 1 : f === 0.75 ? 0.85 : 0.7), s2 = s + (w - w2) / 2;
+                      if (s2 + w2 > L - 0.3) return;
+                      var cerca = fila ? (FIJO ? d + 0.5 + 0.8 : 11.3 + lt.ret / 2) : lt.ret;
+                      var off = medio + cerca + d2 / 2, cxm = ax + ux * (s2 + w2 / 2) + nx * off, czm = az + uz * (s2 + w2 / 2) + nz * off;
+                      var esq = [[-w2 / 2, -d2 / 2], [w2 / 2, -d2 / 2], [w2 / 2, d2 / 2], [-w2 / 2, d2 / 2]].map(function (c) { return [cxm + c[0] * ca - c[1] * sa, czm + c[0] * sa + c[1] * ca]; });
+                      var ok = true;
+                      esq.concat([[cxm, czm]]).forEach(function (c) { if (holguraCalle(c[0] * escala, c[1] * escala) < 0.5 * escala || !dentroTerrP(c[0] * escala, c[1] * escala)) ok = false; });
+                      if (ok) poiP.forEach(function (pp) { if (Math.hypot(pp[0] - cxm, pp[1] - czm) < Math.hypot(w2, d2) / 2 + 2) ok = false; });
+                      if (ok) {
+                        edifExtra.push({ tipo: 'relleno', nombre: '', alto: 3.1, real: false, pasaje: true, grupo: nGr, pts: esq.map(function (c) { return [origen.lon + c[0] * mLon4, origen.lat - c[1] * mLat4]; }) });
+                        CASAS_PASAJES_STATS.candidatas++;
+                      } else CASAS_PASAJES_STATS.rechazadasLugar++;
+                    });
+                    s += w + lt.gap;
+                  }
+                }
+              }
+            });
+            CASAS_PASAJES_STATS.porPasaje[q.nombre] = 0;
+          });
+        }
+        // ALINEAR CON LOS PASAJES (Jose, 6-dic, hipotesis: «es mas ortogonal el ocupamiento de esa zona, por lo menos al lado de los pasajes»). Medido antes de este cambio: de las casas de relleno a <= 15 m de
+        // un pasaje, solo el 49 % quedaba a +-10 grados de los ejes del pasaje (paralela o perpendicular). Aqui cada casa de RELLENO de los datos (no se tocan las reales de OpenStreetMap, ni las huellas leidas
+        // de la foto, ni las que se generan junto a los pasajes, que ya van alineadas) cuyo centro esta a <= 20 m del eje de un pasaje se gira sobre su centro hasta que su lado mas largo quede paralelo o
+        // perpendicular a ese pasaje. Solo se gira si la huella girada: sigue dentro del territorio, no queda sobre un pasaje (salvo que ya lo estuviera: de eso se encarga despejarPasaje), no queda a < 0,5 m de
+        // una calle o pasaje (salvo que ya estuviera mas cerca), conserva su cerco (el muro de frente gira con la casa y el cerco se rechaza si queda a < 0,3 m de una calle), no toca una casa (salvo las que ya tocaba) y no queda cerca de un punto de interes. Si no cabe, se deja como estaba y se cuenta. ?alinear=no lo apaga.
+        var ALINEA = this.alineadas = { candidatas: 0, yaAlineadas: 0, giradas: 0, ids: [], giros: [], sinCerco: 0, rechazos: { territorio: 0, pasaje: 0, calle: 0, cerco: 0, casa: 0, poi: 0, noRectangulo: 0 } };
+        var ROTADAS = {}, FRENTE_PASAJE = !/[?&]frentepasaje=no/.test(location.search);
+        var limAl = this.limiteTerr;
+        if (PASAJES.length && mostrarRelleno && !/[?&]alinear=no/.test(location.search)) (function () {
+          var base = datos.edificios || [], todos = base.concat(edifExtra), poiA = [];
+          (datos.puntos || []).forEach(function (pt) { if (pt.lon != null) { var q = aEscena(pt.lon, pt.lat); poiA.push([q.x, q.y]); } });
+          (datos.reciclaje || []).forEach(function (r) { if (r.lon != null) { var q = aEscena(r.lon, r.lat); poiA.push([q.x, q.y]); } });
+          var cont0 = todos.map(function (e) { return e.pts.map(function (pp) { var q = aEscena(pp[0], pp[1]); return [q.x, q.y]; }); });
+          function cajaDe(P, m) { var x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; P.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); }); return { x0: x0 - m, x1: x1 + m, z0: z0 - m, z1: z1 + m }; }
+          var cajas = cont0.map(function (P) { return cajaDe(P, 0); });
+          function tocaPoli(A, B) {   // algun punto del borde de A cae dentro de B, o algun vertice de B dentro de A
+            for (var i = 0; i < A.length; i++) {
+              var a1 = A[i], b1 = A[(i + 1) % A.length], L = Math.hypot(b1[0] - a1[0], b1[1] - a1[1]), pasos = Math.max(1, Math.ceil(L / (0.4 * escala)));
+              for (var s = 0; s <= pasos; s++) if (enPolig(a1[0] + (b1[0] - a1[0]) * s / pasos, a1[1] + (b1[1] - a1[1]) * s / pasos, B)) return true;
+            }
+            for (var j = 0; j < B.length; j++) if (enPolig(B[j][0], B[j][1], A)) return true;
+            return false;
+          }
+          // Replica la eleccion del muro de frente (pared que mira a la calle mas cercana de segsCalles, SIN pasajes) y la prueba de calle del cerco (mas abajo, en 'frentesCasas.forEach'): devuelve
+          // true si la casa tendria cerco valido, false si se lo rechazarian por quedar a < 0,3 m de una calle/pasaje, null si no tiene frente o es corto. No cuenta la prueba contra otras casas.
+          function cercoOk(Pq, k, soloCalles) {
+            var n = Pq.length, area2 = 0, cxq = 0, czq = 0, i, SGF = (FRENTE_PASAJE && !soloCalles) ? segsCalles.concat(segsPasajes) : segsCalles;   // la casa girada (o la candidata a girar) cuenta los pasajes para su frente
+            for (i = 0; i < n; i++) { var pa = Pq[i], pb = Pq[(i + 1) % n]; area2 += pa[0] * pb[1] - pb[0] * pa[1]; cxq += pa[0]; czq += pa[1]; }
+            cxq /= n; czq /= n; var signo = area2 > 0 ? 1 : -1, mejorD = Infinity, cxC = 0, czC = 0;
+            for (var s1 = 0; s1 < SGF.length; s1++) {
+              var sg = SGF[s1], sx = sg[2] - sg[0], sz = sg[3] - sg[1], l2 = sx * sx + sz * sz, tt = l2 ? Math.max(0, Math.min(1, ((cxq - sg[0]) * sx + (czq - sg[1]) * sz) / l2)) : 0, qx = sg[0] + tt * sx, qz = sg[1] + tt * sz, dd = Math.hypot(cxq - qx, czq - qz);
+              if (dd < mejorD) { mejorD = dd; cxC = qx; czC = qz; }
+            }
+            if (!(mejorD > 0.001 && mejorD < 60 * escala)) return null;
+            var dcx = (cxC - cxq) / mejorD, dcz = (czC - czq) / mejorD, mejorE = -1, mejorDot = 0.2;
+            for (i = 0; i < n; i++) {
+              var ea = Pq[i], eb = Pq[(i + 1) % n], ex = eb[0] - ea[0], ez = eb[1] - ea[1], eL = Math.hypot(ex, ez);
+              if (eL < 3 * escala) continue;
+              var dot = (signo * ez / eL) * dcx + (-signo * ex / eL) * dcz;
+              if (dot > mejorDot) { mejorDot = dot; mejorE = i; }
+            }
+            if (mejorE < 0) return null;
+            var wa = Pq[mejorE], wb = Pq[(mejorE + 1) % n], wx = wb[0] - wa[0], wz = wb[1] - wa[1], wL = Math.hypot(wx, wz), ux = wx / wL, uz = wz / wL, nx = signo * uz, nz = -signo * ux;
+            if (wL < 4 * escala) return null;
+            var rv = rngK(k + 300000); rv(); var offV = (2 + rv() * 1.2) * escala, extV = 0.6 * escala;
+            var h0 = holguraCalle(wa[0] + ux * wL * 0.5, wa[1] + uz * wL * 0.5);
+            offV = Math.max(0.5 * escala, Math.min(offV, h0 - 0.6 * escala));
+            var x1 = wa[0] - ux * extV + nx * offV, z1 = wa[1] - uz * extV + nz * offV, x2 = wa[0] + ux * (wL + extV) + nx * offV, z2 = wa[1] + uz * (wL + extV) + nz * offV;
+            var Lv = Math.hypot(x2 - x1, z2 - z1), nv = Math.max(2, Math.ceil(Lv / (0.6 * escala)));
+            for (var iv = 0; iv <= nv; iv++) { var tv = iv / nv; if (holguraCalle(x1 + (x2 - x1) * tv, z1 + (z2 - z1) * tv) < 0.3 * escala) return false; }
+            return true;
+          }
+          function inflar(P, cx, cz, m) { return P.map(function (q) { var dx = q[0] - cx, dz = q[1] - cz, l = Math.hypot(dx, dz) || 1; return [q[0] + dx / l * m, q[1] + dz / l * m]; }); }
+          for (var k = 0; k < base.length; k++) {
+            if (base[k].real) continue;
+            var P = cont0[k], cx = 0, cz = 0; P.forEach(function (q) { cx += q[0]; cz += q[1]; }); cx /= P.length; cz /= P.length;
+            var mejor = null;
+            segsPasajes.forEach(function (sp) {
+              var px = sp[2] - sp[0], pz = sp[3] - sp[1], l2 = px * px + pz * pz, t = l2 ? Math.max(0, Math.min(1, ((cx - sp[0]) * px + (cz - sp[1]) * pz) / l2)) : 0, d = Math.hypot(cx - (sp[0] + t * px), cz - (sp[1] + t * pz));
+              if (!mejor || d < mejor.d) mejor = { d: d, sp: sp };
+            });
+            if (!mejor || mejor.d > 20 * escala) continue;
+            ALINEA.candidatas++;
+            if (P.length !== 4) { ALINEA.rechazos.noRectangulo++; continue; }
+            var lx = 0, lz = 0, lm = 0;
+            for (var i = 0; i < 4; i++) { var dx = P[(i + 1) % 4][0] - P[i][0], dz = P[(i + 1) % 4][1] - P[i][1], l = Math.hypot(dx, dz); if (l > lm) { lm = l; lx = dx; lz = dz; } }
+            var angS = Math.atan2(mejor.sp[3] - mejor.sp[1], mejor.sp[2] - mejor.sp[0]);
+            var dev = (((Math.atan2(lz, lx) - angS) * 180 / Math.PI) % 90 + 90) % 90; if (dev > 45) dev -= 90;
+            if (Math.abs(dev) < 3) { ALINEA.yaAlineadas++; continue; }
+            var fi = -dev * Math.PI / 180, c = Math.cos(fi), sn = Math.sin(fi);
+            var R = P.map(function (q) { return [cx + (q[0] - cx) * c - (q[1] - cz) * sn, cz + (q[0] - cx) * sn + (q[1] - cz) * c]; });
+            var rad = 0; R.forEach(function (q) { rad = Math.max(rad, Math.hypot(q[0] - cx, q[1] - cz)); });
+            if (!R.every(function (q) { return enPolig(q[0], q[1], limAl); })) { ALINEA.rechazos.territorio++; continue; }
+            if (poiA.some(function (pp) { return Math.hypot(pp[0] - cx, pp[1] - cz) < rad + 2 * escala; })) { ALINEA.rechazos.poi++; continue; }
+            var Rv = R.map(function (q) { return { x: q[0], y: q[1] }; }), Pv = P.map(function (q) { return { x: q[0], y: q[1] }; });
+            if (pisaPasaje(Rv, 0.6) && !pisaPasaje(Pv, 0.3)) { ALINEA.rechazos.pasaje++; continue; }
+            var h1 = holguraCalle(cx, cz), h0 = h1; R.forEach(function (q) { h1 = Math.min(h1, holguraCalle(q[0], q[1])); }); P.forEach(function (q) { h0 = Math.min(h0, holguraCalle(q[0], q[1])); });
+            if (h1 < Math.min(0.5 * escala, h0) - 1e-6) { ALINEA.rechazos.calle++; continue; }
+            // Girarla puede quitarle el cerco (el frente ahora mira al pasaje y el cerco cae a < 0,3 m de el): se mide con ALINEA.sinCerco pero NO impide el giro (si lo impidiera, 17 de 22 candidatas quedaban sin girar).
+            if (cercoOk(P, k, true) === true && cercoOk(R, k) !== true) ALINEA.sinCerco++;
+            var Rin = inflar(R, cx, cz, 0.3 * escala), cajaR = cajaDe(Rin, 0), choca = false;
+            for (var j = 0; j < todos.length && !choca; j++) {
+              if (j === k || todos[j].pasaje) continue;
+              var cj = cajas[j]; if (cj.x1 < cajaR.x0 || cj.x0 > cajaR.x1 || cj.z1 < cajaR.z0 || cj.z0 > cajaR.z1) continue;
+              var Q = ROTADAS[j] || cont0[j];
+              if (tocaPoli(Rin, Q) && !tocaPoli(P, Q)) choca = true;
+            }
+            if (choca) { ALINEA.rechazos.casa++; continue; }
+            ROTADAS[k] = R; cajas[k] = cajaDe(R, 0); ALINEA.giradas++; ALINEA.ids.push(k); ALINEA.giros.push(Math.round(Math.abs(dev)));
+          }
+        })();
         var contadorRec = this.huellasRecortadas = { n: 0, ids: [] };
+        // CASAS QUE JOSE PIDIO DEJAR DE UN PISO (6-dic): n.o de casa (indice en datos.edificios + relleno) de la casa verde de doble altura frente al gimnasio.
+        var CASAS_UN_PISO = [249];
+        var casasInfo = this.casasInfo = [];
+        this.holguraCalle = holguraCalle;   // para pruebas
         (datos.edificios || []).concat(edifExtra).forEach(function (e, k) {
           if (!e.real && !mostrarRelleno) return;
           var contorno = e.pts.map(function (p) { return aEscena(p[0], p[1]); });
-          if (PASAJES.length && !/[?&]pasajescasas=1/.test(location.search) && pisaPasaje(contorno)) {
-            if (e.real) { QUITADAS_PASAJES.reales++; QUITADAS_PASAJES.idsReales = (QUITADAS_PASAJES.idsReales || []).concat([k]); }   // las de OpenStreetMap no se tocan: solo se cuentan
+          if (ROTADAS[k]) contorno = ROTADAS[k].map(function (q) { return new THREE.Vector2(q[0], q[1]); });   // casa de relleno girada para alinearla con el pasaje (ver ALINEA)
+          if (PASAJES.length && !e.pasaje && !/[?&]pasajescasas=1/.test(location.search) && pisaPasaje(contorno)) {
+            var corrida = despejarPasaje(contorno);
+            if (corrida) { (QUITADAS_PASAJES.corridas = QUITADAS_PASAJES.corridas || []).push({ k: k, real: !!e.real, m: +(corrida).toFixed(2) }); }
+            else if (e.real) {   // sin sitio para correrla: la real no se borra; se recorta contra el pasaje y, si ni asi, se deja y se cuenta
+              var fr = recortarPasaje(contorno);
+              if (fr) (QUITADAS_PASAJES.recortadas = QUITADAS_PASAJES.recortadas || []).push({ k: k, conserva: +fr.toFixed(2) });
+              else { QUITADAS_PASAJES.reales++; QUITADAS_PASAJES.idsReales = (QUITADAS_PASAJES.idsReales || []).concat([k]); }
+            }
             else { QUITADAS_PASAJES.n++; QUITADAS_PASAJES.ids.push(k); return; }
           }
           // HUELLA SOBRE LA CALZADA (aviso de Jose, 2-dic: "una casa en Iquique esta sobre la calle", esquina Iquique con Tocopilla; en los datos es el
@@ -1419,7 +1667,7 @@
           // ALTURA (decidido por Jose, 29-nov): casi todas las casas de 1 piso; muy pocas de doble altura. Los datos traen 453 casas de 3 m, 147 de 6 m y 5 reales
           // de 12 m. Las de >= 4,5 m pasan a 3 m, salvo las huellas reales (se conservan como 6 m) y 1 de cada 20 de relleno (6 m). ?pisos=orig deja las alturas de los datos.
           var altoReal0 = e.alto, doble = false;
-          if (params.get('pisos') !== 'orig' && altoReal0 >= 4.5) { doble = e.real || rngK(k + 400000)() < 0.05; altoReal0 = doble ? 6 : 3; } else if (altoReal0 >= 4.5) doble = true;
+          if (params.get('pisos') !== 'orig' && altoReal0 >= 4.5) { doble = (e.real || rngK(k + 400000)() < 0.05) && CASAS_UN_PISO.indexOf(k) < 0; altoReal0 = doble ? 6 : 3; } else if (altoReal0 >= 4.5) doble = true;
           if (doble) nDobles++; else if (e.alto >= 4.5) nBajadas++;
           var alto = altoReal0 * escala * exagera;
           // La huella de OpenStreetMap que contiene al gimnasio y al CECOF (un solo poligono grande) se
@@ -1431,6 +1679,23 @@
           cxm /= contorno.length; czm /= contorno.length;
           if (dentroDeVolumen(cxm, czm, 1)) return;
           if (!e.real && contorno.some(function (pp) { return dentroDeVolumen(pp.x / escala, pp.y / escala, 0.5); })) return;
+          if (e.pasaje && CASAS_PASAJES_STATS.grupos[e.grupo]) return;   // ya hay una casa de este hueco (se prueba grande, mediana, chica)
+          if (e.pasaje) {   // casa generada junto a un pasaje: se descarta si queda a menos de 0,3 m de otra casa ya construida (o la pisa)
+            var mmP = 0.3 * escala, ptsN = contorno.map(function (pp) { return [pp.x, pp.y]; }), nx0 = 1e9, nx1 = -1e9, nz0 = 1e9, nz1 = -1e9;
+            ptsN.forEach(function (c) { nx0 = Math.min(nx0, c[0]); nx1 = Math.max(nx1, c[0]); nz0 = Math.min(nz0, c[1]); nz1 = Math.max(nz1, c[1]); });
+            var distPS = function (px, pz, a1, b1) { var sx = b1[0] - a1[0], sz = b1[1] - a1[1], l2 = sx * sx + sz * sz, t = l2 ? Math.max(0, Math.min(1, ((px - a1[0]) * sx + (pz - a1[1]) * sz) / l2)) : 0; return Math.hypot(px - (a1[0] + t * sx), pz - (a1[1] + t * sz)); };
+            var enPol = function (px, pz, P) { var d = false; for (var a1 = 0, b1 = P.length - 1; a1 < P.length; b1 = a1++) { if ((P[a1][1] > pz) !== (P[b1][1] > pz) && px < (P[b1][0] - P[a1][0]) * (pz - P[a1][1]) / (P[b1][1] - P[a1][1]) + P[a1][0]) d = !d; } return d; };
+            var cruza = function (a1, a2, b1, b2) { var d1 = (a2[0] - a1[0]) * (b1[1] - a1[1]) - (a2[1] - a1[1]) * (b1[0] - a1[0]), d2 = (a2[0] - a1[0]) * (b2[1] - a1[1]) - (a2[1] - a1[1]) * (b2[0] - a1[0]), d3 = (b2[0] - b1[0]) * (a1[1] - b1[1]) - (b2[1] - b1[1]) * (a1[0] - b1[0]), d4 = (b2[0] - b1[0]) * (a2[1] - b1[1]) - (b2[1] - b1[1]) * (a2[0] - b1[0]); return (d1 > 0) !== (d2 > 0) && (d3 > 0) !== (d4 > 0); };
+            var choca = polisEdif.some(function (o) {
+              if (o.x1 < nx0 - mmP || o.x0 > nx1 + mmP || o.z1 < nz0 - mmP || o.z0 > nz1 + mmP) return false;
+              var Q = o.pts, i1, j1;
+              for (i1 = 0; i1 < ptsN.length; i1++) { if (enPol(ptsN[i1][0], ptsN[i1][1], Q)) return true; for (j1 = 0; j1 < Q.length; j1++) if (distPS(ptsN[i1][0], ptsN[i1][1], Q[j1], Q[(j1 + 1) % Q.length]) < mmP) return true; }
+              for (j1 = 0; j1 < Q.length; j1++) { if (enPol(Q[j1][0], Q[j1][1], ptsN)) return true; for (i1 = 0; i1 < ptsN.length; i1++) { if (distPS(Q[j1][0], Q[j1][1], ptsN[i1], ptsN[(i1 + 1) % ptsN.length]) < mmP) return true; if (cruza(ptsN[i1], ptsN[(i1 + 1) % ptsN.length], Q[j1], Q[(j1 + 1) % Q.length])) return true; } }
+              return false;
+            });
+            if (!choca) { CASAS_PASAJES_STATS.grupos[e.grupo] = 1; CASAS_PASAJES_STATS.construidas++; }
+            if (choca) { CASAS_PASAJES_STATS.rechazadasSolape++; return; }
+          }
           // Colision contra TODOS los edificios (reales Y de relleno -- las casas de relleno
           // tambien tienen que sentirse solidas, no son solo decoracion). El "arrastre" raro
           // que daba esto antes no era por incluir relleno: era por 1) resolver varios
@@ -1459,6 +1724,7 @@
           var techo = new THREE.Color(TECHOS[Math.floor(rk() * TECHOS.length)]);
           techo.offsetHSL(0, 0, (rk() - 0.5) * 0.06);
           if (e.real) nReal++; else nRelleno++;
+          casasInfo.push({ k: k, real: !!e.real, alto: e.alto, doble: doble, cx: cx, cz: cz, pared: '#' + pared.getHexString() });   // para pruebas: que casa es cual
 
           // techo (a dos aguas si corresponde; la casa del Narigon queda plana: lleva el cartel encima)
           var dosAguas = (qNarigonT && Math.hypot(cx - qNarigonT.x, cz - qNarigonT.y) < 12 * escala) ? null : techoDosAguas(contorno, alto);
@@ -1513,8 +1779,11 @@
             for (var q1 = 0; q1 < contorno.length; q1++) { var pa = contorno[q1], pb = contorno[(q1 + 1) % contorno.length]; area2 += pa.x * pb.y - pb.x * pa.y; }
             var signo = area2 > 0 ? 1 : -1;
             var mejorD = Infinity, cxC = 0, czC = 0;
-            for (var s1 = 0; s1 < segsCalles.length; s1++) {
-              var sg = segsCalles[s1], sx = sg[2] - sg[0], sz = sg[3] - sg[1], l2 = sx * sx + sz * sz;
+            // (6-dic) el frente (puerta, ventanas, cerco) mira a la calle mas cercana de segsCalles, que NO incluye los pasajes. Para las casas que se generaron junto a un pasaje o que se giraron
+            // para alinearlas con uno, se cuentan tambien los pasajes: asi la puerta y el cerco dan al pasaje y no a una calle lejana. Las demas casas no cambian. ?frentepasaje=no lo apaga.
+            var segsFrente = ((e.pasaje || ROTADAS[k]) && FRENTE_PASAJE) ? segsCalles.concat(segsPasajes) : segsCalles;
+            for (var s1 = 0; s1 < segsFrente.length; s1++) {
+              var sg = segsFrente[s1], sx = sg[2] - sg[0], sz = sg[3] - sg[1], l2 = sx * sx + sz * sz;
               var tt = l2 ? Math.max(0, Math.min(1, ((cx - sg[0]) * sx + (cz - sg[1]) * sz) / l2)) : 0;
               var qx = sg[0] + tt * sx, qz = sg[1] + tt * sz, dd = Math.hypot(cx - qx, cz - qz);
               if (dd < mejorD) { mejorD = dd; cxC = qx; czC = qz; }
@@ -2351,7 +2620,10 @@
           var offColeccionable = { x: 0, z: 0 };
           if (vol) {   // 1,6 m delante de la cara frontal, sobre el eje de la puerta (relativo al punto del mapa)
             var fr = vol.largo / 2 + 1.6;
-            offColeccionable = { x: (vol.cx + fr * vol.ux) * escala - q.x, z: (vol.cz + fr * vol.uz) * escala - q.y };
+            // (Jose, 6-dic: «moveria ligeramente los cassettes del gimnasio y el CECOF al lado derecho de la puerta»): se corre CASSETTE_DERECHA_M hacia la derecha de quien mira la puerta
+            // de frente (= -v: el eje v apunta a la izquierda). Decision del asistente: 1,8 m (la puerta mide 1 m). ?cassettelado=0 lo deja frente a la puerta; ?cassettelado=N elige otra distancia.
+            var cl = parseFloat(new URLSearchParams(location.search).get('cassettelado')), CASSETTE_DERECHA_M = isNaN(cl) ? 1.8 : cl;
+            offColeccionable = { x: (vol.cx + fr * vol.ux - CASSETTE_DERECHA_M * vol.vx) * escala - q.x, z: (vol.cz + fr * vol.uz - CASSETTE_DERECHA_M * vol.vz) * escala - q.y };
           }
           offCartel = offColeccionable;
           var coleccionable = crear('a-entity', { position: offColeccionable.x + ' 0 ' + offColeccionable.z }, marca);
@@ -2712,6 +2984,10 @@
           var btn = document.createElement('button'); btn.textContent = '⏩ Llegar ahora'; btn.style.cssText = 'margin-top:5px;font:12px system-ui,sans-serif;padding:5px 12px;border-radius:6px;border:0;background:#FFD54A;color:#222;cursor:pointer'; barra.appendChild(btn);
           document.body.appendChild(fundido); document.body.appendChild(barra);
           var estado = null, sD = 0, hAct = 0, rot0 = 0, yBase = 0;
+          // (6-dic, pedido de Jose: «probemos lo de frenar») la cabina del viaje cuenta como un vehiculo mas en la logica de frenado (compC.viajeV, ver todosVehiculos): los demas
+          // frenan por ella y ella frena detras de los que van mas lento en su carril, en vez de atravesarlos. Mide 2,0 x 1,0 m de semimedidas; cede en los cruces (id mayor).
+          // ?viajefrena=no la deja como antes (cabina sin registrar, atraviesa). Decision mia: va por el carril derecho a 1,8 m, como antes.
+          var VIAJE_FRENA = !/[?&]viajefrena=no/.test(location.search), viajeV = compC.viajeV = { px: undefined, pz: undefined, yw: 0, activo: false };
           function normAng(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
           function dirEn(s) { var p1 = puntoEn(R2, acR, Math.max(0, s - 1.5 * E)), p2 = puntoEn(R2, acR, Math.min(largoR, s + 1.5 * E)); return Math.atan2(-(p2[0] - p1[0]), -(p2[1] - p1[1])); }   // yaw de camara: 0 mira a -z
           function colocar(s, suave, dtS) {
@@ -2719,6 +2995,7 @@
             var c = puntoEn(R2, acR, s), nx = Math.cos(hAct), nz = -Math.sin(hAct);   // derecha del avance: (-dz, dx) con (dx,dz)=(-sin,-cos)
             var vx = c[0] + nx * 1.8 * E, vz = c[1] + nz * 1.8 * E;
             cab.object3D.position.set(vx, 0, vz); cab.object3D.rotation.y = hAct;
+            viajeV.px = vx; viajeV.pz = vz; viajeV.yw = hAct + Math.PI / 2;   // convencion de los vehiculos: avance = (cos yw, -sin yw)
             var asx = vx + nx * 0.4 * E + (-Math.sin(hAct)) * -0.2 * E, asz = vz + nz * 0.4 * E + (-Math.cos(hAct)) * -0.2 * E;
             var cam = compC.camara.object3D; cam.position.set(asx, 1.25 * E, asz);
             return th;
@@ -2732,7 +3009,7 @@
               sD = 0; hAct = dirEn(0); cab.setAttribute('visible', true); colocar(0, false, 0);
               var lc = cam.components['look-controls']; if (lc) lc.yawObject.rotation.y = hAct;
               barra.style.display = 'block'; balizaC.setAttribute('visible', false);
-              estado = 'viaje'; fundido.style.opacity = 0;
+              estado = 'viaje'; fundido.style.opacity = 0; viajeV.activo = VIAJE_FRENA; viajeV.freno = 1; viajeV.frenoObj = 1; viajeV.ppx = undefined;
             }, 450);
           }
           function bajar() {
@@ -2742,7 +3019,7 @@
               cam.object3D.position.set(d.x, yBase, d.z); cab.setAttribute('visible', false); barra.style.display = 'none';
               var lc = cam.components['look-controls']; if (lc) lc.yawObject.rotation.y = Math.atan2(-(d.cx - d.x), -(d.cz - d.z));
               cam.setAttribute('wasd-controls', 'enabled', true); balizaC.setAttribute('visible', true);
-              fundido.style.opacity = 0; estado = null;
+              fundido.style.opacity = 0; estado = null; viajeV.activo = false; viajeV.px = undefined;
               mostrarDialogo('Colectivo', 'Llegaste a la calle Chuquicamata, frente a El Narigón. El CECOF queda ' + haciaTexto(d.cx - d.x, d.cz - d.z, E) + '.');
             }, 450);
           }
@@ -2757,6 +3034,7 @@
             if (!estado) return false;
             if (estado === 'viaje') {
               var dtS = Math.min(dtMs || 16, 100) / 1000, v = vel * Math.max(0.12, Math.min(1, sD / (14 * E), (largoR - sD) / (22 * E)));
+              if (viajeV.activo) { frenoVehiculo(viajeV, Math.min(dtMs || 16, 100)); v *= viajeV.freno; }   // frena detras de un vehiculo mas lento (o por uno que cruza)
               sD = Math.min(largoR, sD + v * dtS);
               var antes = hAct; colocar(sD, true, dtS); yawMas(hAct - antes);
               if (largoR - sD < 0.05 * E) bajar();
@@ -3053,6 +3331,43 @@
 
         // --- el bus (linea "2"): una entidad normal con unos pocos volumenes, recorre la Avenida ---
         var rutaBus = rutas.filter(function (r) { return r.nombre.indexOf('Avenida') === 0; })[0] || rutas[0];
+        // RECORRIDO DE LA MICRO 2 (pedido de Jose, 6-dic: «Pedro Aguirre Cerda, Chuquicamata y Antofagasta, esta escrito en el relato»). El relato de Locomocion nombra esas calles
+        // (la micro llega «para Antofagasta con Chuquicamata») y, ademas, dice que la 2 «pasa por el pasaje Calama» (esa calle NO se incluyo: Jose pidio solo las tres; hay que confirmarlo).
+        // Decisiones mias, no confirmadas: la avenida se recorre desde su extremo noreste (donde queda Locomocion) hasta el empalme con Chuquicamata, se sigue por Chuquicamata hasta
+        // cruzar Antofagasta y se gira hacia el LADO CONTRARIO al CECOF y al gimnasio (correccion de Jose, 6-dic: «no va hacia el cecof ni el gimnasio, gira hacia el otro lado y cuando vuelve hace el mismo recorrido»); se termina en el extremo suroeste de Antofagasta y va y vuelve por el mismo camino. Decision mia, no confirmada: llega hasta el extremo de la calle. Las esquinas se
+        // redondean (curva de 14 m) para que una micro de 10 m no gire en seco. ?busruta=orig la deja yendo y viniendo por toda la avenida.
+        var infoRutaBus = this.rutaBusInfo = { nombre: 'avenida', largoM: 0 };
+        if (!/[?&]busruta=orig/.test(location.search)) (function () {
+          var rAv = rutas.filter(function (r) { return r.nombre.indexOf('Avenida') === 0; })[0], rCh = rutas.filter(function (r) { return r.nombre === 'Chuquicamata'; })[0], rAn = rutas.filter(function (r) { return r.nombre === 'Antofagasta'; })[0];
+          if (!rAv || !rCh || !rAn) return;
+          function cerc(P, q) { var best = null, a0 = 0; for (var i = 0; i < P.length - 1; i++) { var sx = P[i + 1].x - P[i].x, sz = P[i + 1].y - P[i].y, l2 = sx * sx + sz * sz, t = l2 ? Math.max(0, Math.min(1, ((q.x - P[i].x) * sx + (q.y - P[i].y) * sz) / l2)) : 0, fx = P[i].x + t * sx, fz = P[i].y + t * sz, d = Math.hypot(q.x - fx, q.y - fz); if (!best || d < best.d) best = { d: d, i: i, x: fx, y: fz }; } return best; }
+          function cruce(P, Q) { for (var i = 0; i < P.length - 1; i++) for (var j = 0; j < Q.length - 1; j++) { var a1 = P[i], b1 = P[i + 1], c1 = Q[j], d1 = Q[j + 1], den = (b1.x - a1.x) * (d1.y - c1.y) - (b1.y - a1.y) * (d1.x - c1.x); if (!den) continue; var t = ((c1.x - a1.x) * (d1.y - c1.y) - (c1.y - a1.y) * (d1.x - c1.x)) / den, u = ((c1.x - a1.x) * (b1.y - a1.y) - (c1.y - a1.y) * (b1.x - a1.x)) / den; if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return { i: i, j: j, x: a1.x + t * (b1.x - a1.x), y: a1.y + t * (b1.y - a1.y) }; } return null; }
+          var av = rAv.pts.slice(), ch = rCh.pts.slice(), an = rAn.pts.slice();
+          if (av[0].x < av[av.length - 1].x) av.reverse();                 // la avenida empieza por su extremo mas al este (noreste)
+          if (ch[0].x < ch[ch.length - 1].x) ch.reverse();                 // Chuquicamata empieza por su extremo este (el que casi toca la avenida)
+          var J = cerc(av, ch[0]); if (!J) return;
+          var X = cruce(ch, an); if (!X) return;
+          if (an[0].distanceTo(new THREE.Vector2(0, 0)) < an[an.length - 1].distanceTo(new THREE.Vector2(0, 0))) an.reverse();   // termina en el extremo de Antofagasta LEJANO al gimnasio (origen): gira hacia el lado contrario al CECOF
+          var cadena = av.slice(0, J.i + 1).map(function (q) { return [q.x, q.y]; }); cadena.push([J.x, J.y]);
+          for (var i = 0; i <= X.i; i++) cadena.push([ch[i].x, ch[i].y]);
+          cadena.push([X.x, X.y]);
+          var jA = cerc(an, new THREE.Vector2(X.x, X.y));   // vertice de Antofagasta entre el cruce y su extremo cercano
+          for (var k2 = jA.i; k2 >= 0; k2--) cadena.push([an[k2].x, an[k2].y]);   // del cruce hacia el extremo lejano al gimnasio
+          // esquinas redondeadas: en cada vertice se corta a 14 m de la esquina (o a menos si el tramo es corto) y se une con una curva de Bezier; el resto del trazado no se mueve
+          // (un corte de esquinas por pasadas desviaba la ruta ~20 m de la calle en los tramos largos)
+          var rad = 14 * escala, red = [cadena[0]];
+          for (var m = 1; m < cadena.length - 1; m++) {
+            var Pm = cadena[m - 1], Cm = cadena[m], Nm = cadena[m + 1], l1 = Math.hypot(Cm[0] - Pm[0], Cm[1] - Pm[1]), l2 = Math.hypot(Nm[0] - Cm[0], Nm[1] - Cm[1]), rr2 = Math.min(rad, 0.45 * l1, 0.45 * l2);
+            if (rr2 < 0.5 * escala) { red.push(Cm); continue; }
+            var A1 = [Cm[0] + (Pm[0] - Cm[0]) / l1 * rr2, Cm[1] + (Pm[1] - Cm[1]) / l1 * rr2], B1 = [Cm[0] + (Nm[0] - Cm[0]) / l2 * rr2, Cm[1] + (Nm[1] - Cm[1]) / l2 * rr2];
+            for (var u = 0; u <= 6; u++) { var tu = u / 6, w0 = (1 - tu) * (1 - tu), w1 = 2 * tu * (1 - tu), w2 = tu * tu; red.push([w0 * A1[0] + w1 * Cm[0] + w2 * B1[0], w0 * A1[1] + w1 * Cm[1] + w2 * B1[1]]); }
+          }
+          red.push(cadena[cadena.length - 1]); cadena = red;
+          var ptsB = cadena.map(function (q) { return new THREE.Vector2(q[0], q[1]); }), acB = [0];
+          for (var i2 = 1; i2 < ptsB.length; i2++) acB.push(acB[i2 - 1] + ptsB[i2].distanceTo(ptsB[i2 - 1]));
+          rutaBus = { nombre: 'Micro 2 (Av. Pedro Aguirre Cerda, Chuquicamata, Antofagasta)', pts: ptsB, acum: acB, largo: acB[acB.length - 1] };
+          infoRutaBus.nombre = rutaBus.nombre; infoRutaBus.largoM = Math.round(rutaBus.largo / escala);
+        })();
         var bus = null;
         if (rutaBus) {
           bus = crear('a-entity', { position: '0 0 0' });
@@ -3071,7 +3386,7 @@
           frenoVehiculo(busEstado, dt);
           busEstado.s += busEstado.dir * busEstado.vel * busEstado.freno * dt / 1000;
           if (busEstado.s > rutaBus.largo) { busEstado.s = rutaBus.largo; busEstado.dir = -1; } else if (busEstado.s < 0) { busEstado.s = 0; busEstado.dir = 1; }
-          var pr = enRuta(rutaBus, busEstado.s), objLadoB = 2.6 * escala * busEstado.dir;   // mismo arreglo de carril que los colectivos
+          var pr = enRuta(rutaBus, busEstado.s), objLadoB = 2.2 * escala * busEstado.dir;   // mismo carril que los colectivos (antes 2,6 m: el flanco del bus llegaba a 3,85 m y rozaba los estacionados)
           busEstado.lado = busEstado.lado === undefined ? objLadoB : busEstado.lado + (objLadoB - busEstado.lado) * Math.min(1, dt / 450);
           bus.object3D.position.set(pr.x + (-pr.dz) * busEstado.lado, 0, pr.z + pr.dx * busEstado.lado);
           bus.object3D.rotation.y = -Math.atan2(pr.dz * busEstado.dir, pr.dx * busEstado.dir);
@@ -3123,6 +3438,7 @@
           colectivos.forEach(function (c, i) { L.push({ v: c, hx: 2.2, hz: 0.9, parado: !!c.parado, id: i, tipo: c.parado ? 'estacionado' : 'colectivo' }); });
           if (bus) L.push({ v: busEstado, hx: 5, hz: 1.25, parado: false, id: 100, tipo: 'bus' });
           if (autoRadio) L.push({ v: autoRadio, hx: 2.1, hz: 0.95, parado: false, id: 101, tipo: 'auto' });
+          if (compC.viajeV && compC.viajeV.activo && compC.viajeV.px !== undefined) L.push({ v: compC.viajeV, hx: 2.0, hz: 1.0, parado: false, id: 102, tipo: 'viaje' });   // la cabina del viaje en colectivo
           return L;
         }
         function rectOri(v, hx, hz, E, mg) {
@@ -3175,7 +3491,41 @@
             if (solapaOri(rectOri(A.v, A.hx, A.hz, E, 0), rectOri(B.v, B.hx, B.hz, E, 0))) { var k = A.tipo + '+' + B.tipo; diagSolapes[k] = (diagSolapes[k] || 0) + 1; if (window.NM_DIAG_POS && window.NM_DIAG_POS.length < 14) window.NM_DIAG_POS.push([k, Math.round(A.v.px / E), Math.round(A.v.pz / E), Math.round(((A.v.yw - B.v.yw) * 57.3 % 360 + 360) % 360), A.v.freno === undefined ? 1 : +A.v.freno.toFixed(2), B.v.freno === undefined ? 1 : +B.v.freno.toFixed(2), A.v.dir, B.v.dir]); }
           }
         }
-        window.NM_AUTOS = { diag: function () { return diagSolapes; }, contar: contarSolapes, colisiones: function () { return { bocinas: nBocinas, choques: nChoques }; }, rutas: rutas, estacionados: estacionados, colectivos: colectivos, bus: function () { return busEstado; } };
+        // BOCINA A LOS VECINOS (6-dic, pedido de Jose): un vehiculo en marcha toca la bocina cuando un vecino queda delante o a su costado, a menos de 3 m de su eje y a menos de ~8 m de
+        // su frente. No frena ni se desvia (siguen su recorrido). Maximo una bocina cada 6 s por vehiculo; suena posicional (se oye si estas cerca). ?bocinavecinos=no la apaga.
+        var nBocinasVecinos = 0, BOCINA_VEC = !/[?&]bocinavecinos=no/.test(location.search);
+        // Ademas (6-dic): los vehiculos FRENAN por las personas que deambulan (se mueven, asi que el freno se libera solo) y tocan la bocina si quedan muy cerca; el freno por una misma
+        // persona no pasa de 12 s seguidos (una persona puede quedarse quieta hasta ~6,5 s; con 5 s la atropellaba; despues sigue, para no dejar una fila trabada). Los vecinos de pista estan fijos: solo bocina, no frenan (un auto quedaria parado para siempre).
+        // ?frenapersonas=no apaga el freno por las personas que deambulan.
+        var FRENA_PERS = !/[?&]frenapersonas=no/.test(location.search), nFrenosPers = 0, PERS_EVITAN = !/[?&]personasevitan=no/.test(location.search);
+        var relojVeh = 0;   // reloj propio (ms de juego, suma de los dt): el tope de 5 s y la pausa entre bocinas no dependen del reloj real
+        function bocinaVecinos(dt) {
+          if (!BOCINA_VEC && !FRENA_PERS) return;
+          relojVeh += Math.min(dt || 16, 100);
+          var L = todosVehiculos(), E = escala, ahora = relojVeh, pers = personasVagan;
+          for (var i = 0; i < L.length; i++) {
+            var A = L[i], v = A.v; if (A.parado || v.px === undefined) continue;
+            var fx = Math.cos(v.yw), fz = -Math.sin(v.yw), gx = Math.sin(v.yw), gz = Math.cos(v.yw), puedeBocina = A.tipo !== 'viaje' && ahora - (v.ultBocinaVec || -1e9) >= 6000, bloqueaPers = false, cercaPers = false;
+            if (BOCINA_VEC && puedeBocina) for (var j = 0; j < vecinosInfo.length; j++) {
+              var dx = vecinosInfo[j].x * E - v.px, dz = vecinosInfo[j].z * E - v.pz;
+              if (Math.abs(dx) > 14 * E || Math.abs(dz) > 14 * E) continue;
+              var lx = dx * fx + dz * fz, lz = dx * gx + dz * gz;
+              if (lx > -A.hx * E && lx < A.hx * E + 8 * E && Math.abs(lz) < 3 * E) { v.ultBocinaVec = ahora; nBocinasVecinos++; sonidoBarrio('bocina', { x: v.px, y: 1.1 * E, z: v.pz }); puedeBocina = false; break; }
+            }
+            if (FRENA_PERS) for (var k = 0; k < pers.length; k++) {
+              var px2 = pers[k].x - v.px, pz2 = pers[k].z - v.pz;
+              if (Math.abs(px2) > 14 * E || Math.abs(pz2) > 14 * E) continue;
+              var l2x = px2 * fx + pz2 * fz, l2z = px2 * gx + pz2 * gz, ex2 = A.hx * E + 0.45 * E, ez2 = A.hz * E + 0.45 * E;
+              if (Math.abs(l2z) < ez2 + 0.6 * E && l2x > 0 && l2x < ex2 + 6 * E) { bloqueaPers = true; if (l2x < ex2 + 2.5 * E) cercaPers = true; }
+            }
+            if (bloqueaPers) {
+              v.tFrenoPers = (v.tFrenoPers || 0) + (ahora - (v.tPersAnt || ahora)); v.tPersAnt = ahora;
+              if (v.tFrenoPers < 12000) { v.frenoObj = 0; nFrenosPers++; }
+              if (cercaPers && puedeBocina && BOCINA_VEC) { v.ultBocinaVec = ahora; nBocinasVecinos++; sonidoBarrio('bocina', { x: v.px, y: 1.1 * E, z: v.pz }); }
+            } else { v.tFrenoPers = 0; v.tPersAnt = ahora; }
+          }
+        }
+        window.NM_AUTOS = { bocinasVecinos: function () { return nBocinasVecinos; }, frenosPersonas: function () { return nFrenosPers; }, diag: function () { return diagSolapes; }, contar: contarSolapes, colisiones: function () { return { bocinas: nBocinas, choques: nChoques }; }, rutas: rutas, estacionados: estacionados, colectivos: colectivos, bus: function () { return busEstado; } };
 
         // --- EL AUTO DE LA MAQUETA 5 (pedido de Jose, 3-dic): un auto con aleron que recorre TODAS las calles y lleva la radio encendida ---
         // El audio (activos/maqueta5-auto.mp3) son los primeros 30 s de "maqueta 5" (mezcla a mono, volumen normalizado, 0,25 s de entrada y 2,5 s de salida para que
@@ -3473,6 +3823,17 @@
         function actualizarPersonas(dt) {
           if (!personasVagan.length) return;
           var v = vPers * escala * dt / 1000;
+          // (6-dic) las personas que deambulan no entran a un vehiculo (en marcha, frenado o estacionado): se detienen como ante una pared y eligen otro destino. ?personasevitan=no lo apaga.
+          var VEH_P = PERS_EVITAN ? todosVehiculos() : [];
+          function dentroDeVehiculo(x, z) {
+            for (var q = 0; q < VEH_P.length; q++) {
+              var A = VEH_P[q], w = A.v; if (w.px === undefined) continue;
+              var ddx = x - w.px, ddz = z - w.pz; if (Math.abs(ddx) > 7 * escala || Math.abs(ddz) > 7 * escala) continue;
+              var lx = ddx * Math.cos(w.yw) + ddz * -Math.sin(w.yw), lz = ddx * Math.sin(w.yw) + ddz * Math.cos(w.yw);
+              if (Math.abs(lx) < A.hx * escala + 0.35 * escala && Math.abs(lz) < A.hz * escala + 0.35 * escala) return true;
+            }
+            return false;
+          }
           for (var i = 0; i < personasVagan.length; i++) {
             var p = personasVagan[i], dx = p.tx - p.x, dz = p.tz - p.z, d = Math.hypot(dx, dz), andando = false;
             if (p.espera > 0) p.espera -= dt;
@@ -3482,7 +3843,7 @@
               p.tx = p.hx + Math.cos(ang) * r; p.tz = p.hz + Math.sin(ang) * r;
             } else {
               var nx = p.x + dx / d * v, nz = p.z + dz / d * v;
-              if (bloqueado(nx, nz) || !dentroTerritorio(nx, nz)) { p.tx = p.x; p.tz = p.z; p.espera = 300; }   // pared, reja o borde: se detiene y elige otro destino
+              if (bloqueado(nx, nz) || !dentroTerritorio(nx, nz) || dentroDeVehiculo(nx, nz)) { p.tx = p.x; p.tz = p.z; p.espera = 300; }   // pared, reja, borde o vehiculo: se detiene y elige otro destino
               else {
                 p.x = nx; p.z = nz; andando = true; p.fase += dt / 230;
                 var objetivo = Math.atan2(-dz, dx), dA = Math.atan2(Math.sin(objetivo - p.rumbo), Math.cos(objetivo - p.rumbo));
@@ -3535,7 +3896,7 @@
           }
           // (b) una por cada monton de basura: a 25-40 m de el, a un costado de una calle, con una pista que dice hacia donde esta
           var FRASES = ['Siempre dejan basura por la calle La Unión, cerca de los perritos', 'Creo que vi basura por la calle Chuquicamata', 'Vi bolsas de basura por la calle Isabel Rodas, cerca del gimnasio',
-                        'Dejaron basura por la pampa, hacia la calle Mamina', 'Creo que vi basura cerca del humedal, por la calle Calama'];
+                        'Dejaron basura por la pampa, hacia la calle Mamiña', 'Creo que vi basura cerca del humedal, por la calle Calama'];
           var rv = rngK(5151), ib = 0;
           datos.reciclaje.forEach(function (r) {
             if (r.tipo !== 'basural') return;
@@ -3543,9 +3904,16 @@
             for (var it = 0; it < 6000 && !hecho; it++) {
               var rmin = (it < 3000 ? 25 : 15) * E, rmax = (it < 3000 ? 40 : it < 5000 ? 60 : 95) * E;
               var sg = segsCalles[Math.floor(rv() * segsCalles.length)], tt = rv(), sx = sg[2] - sg[0], sz = sg[3] - sg[1], L = Math.hypot(sx, sz) || 1;
-              var lado = rv() < 0.5 ? 1 : -1, off = (sg[4] + (0.8 + rv() * 1.5) * E) * lado, hx = sg[0] + sx * tt - sz / L * off, hz = sg[1] + sz * tt + sx / L * off;
+              // (Jose, 6-dic: «las personas que dan las pistas de las basuras las dejaria en la calle, mas que al lado de una casa o detras de una reja, porque es mas visible»):
+              // ahora van SOBRE la calzada, a 0,9-1,6 m dentro de su borde (antes 0,8-2,3 m afuera, en la vereda). ?vecinoscalle=no vuelve a la vereda.
+              // (6-dic, pedido de Jose: «correria los vecinos mas a la calzada, pero que sigan sus caminos») Antes a 0,9-1,6 m dentro del borde: caian en el carril (carril a 2,2 m, el flanco del
+              // colectivo llega a 3,1 m y el del bus a 3,45 m; con la calzada de 9 m, 1,25 m dentro del borde = 3,25 m del eje) y 4 de 6 quedaban dentro de un vehiculo. Ahora a 0,3-0,55 m dentro
+              // del borde (3,95-4,2 m del eje): quedan sobre la calzada, pero a mas de 0,5 m del flanco del bus. Los vehiculos NO los esquivan ni frenan (siguen su recorrido) y tocan la bocina al
+              // pasar cerca (ver bocinaVecinos). ?vecinoscalle=no los deja en la vereda; ?vecinoscalle=1 los deja donde estaban (0,9-1,6 m dentro).
+              var modoV = (location.search.match(/[?&]vecinoscalle=([^&]+)/) || [])[1], enCalle = modoV !== 'no', adentro = modoV === '1';
+              var lado = rv() < 0.5 ? 1 : -1, off = (enCalle ? sg[4] - (adentro ? 0.9 + rv() * 0.7 : 0.3 + rv() * 0.25) * E : sg[4] + (0.8 + rv() * 1.5) * E) * lado, hx = sg[0] + sx * tt - sz / L * off, hz = sg[1] + sz * tt + sx / L * off;
               var d = Math.hypot(hx - bx, hz - bz);
-              if (d < rmin || d > rmax || !dentroTerritorio(hx, hz) || bloqueado(hx, hz) || holguraCalle(hx, hz) < 0.2 * E) continue;
+              if (d < rmin || d > rmax || !dentroTerritorio(hx, hz) || bloqueado(hx, hz) || (enCalle ? (adentro ? holguraCalle(hx, hz) > -0.5 * E : (holguraCalle(hx, hz) > -0.1 * E || holguraCalle(hx, hz) < -0.7 * E)) : holguraCalle(hx, hz) < 0.2 * E)) continue;
               if (vecinosInfo.some(function (q) { return Math.hypot(q.x * E - hx, q.z * E - hz) < 12 * E; })) continue;
               hecho = true;
               (function (hx, hz) {
@@ -3559,6 +3927,7 @@
           if (acc.pos.length) { var m = mallaVecinos(acc, 0x000000); m.name = 'vecinos-exterior'; raizV.object3D.add(m); }
         })();
         this.vecinosInfo = vecinosInfo;
+        this.personasVaganRef = personasVagan;   // solo lectura, para las pruebas (p_diag_atraviesos.js)
 
         var self_colisiones = this.colisiones;
         // --- BALIZA HACIA LA RADIO: rombo amarillo sobre la puerta del CECOF, visible mientras llevas cassettes (decidido por Jose, 2-dic) ---
@@ -3990,7 +4359,48 @@
             if (Math.hypot(x - 0, z - 0) < 14 * escala) continue;   // despejado alrededor del gimnasio
             if (qLoco && Math.hypot(x - qLoco.x, z - qLoco.y) < 22 * escala) continue;   // la fila de Locomocion ya tiene sus 3 autos
             var giro = Math.atan2(pr.dz, pr.dx) + (az() < 0.5 ? 0 : Math.PI) + (az() - 0.5) * 0.08;
-            lista.push({ x: x, z: z, rot: -giro, color: pal[Math.floor(az() * pal.length)], camioneta: az() < 0.25 });
+            lista.push({ x: x, z: z, rot: -giro, color: pal[Math.floor(az() * pal.length)], camioneta: az() < 0.25, nx: -pr.dz * lado, nz: pr.dx * lado, av: rt.nombre.indexOf('Avenida') === 0 });
+          }
+          // (6-dic, pedido de Jose: «correlos») Antes los estacionados quedaban a 3,9 m del eje con el costado a 3,0 m, y el flanco de un colectivo (carril a 2,2 m + media anchura 0,9) llega a 3,1 m
+          // y el del bus (2,2 + 1,25) a 3,45 m: los rozaban (medido: 42 de 45 solapados; en los cruces, algunos hasta 1,8 m). Ahora van a 4,5 m del eje (sobre el borde de la calzada: el costado
+          // queda a 3,6 m, ~15 cm libre del bus). Se conservan los mismos autos y colores; el que ademas cae a menos de 3,55 m del eje de CUALQUIER calle (esquinas, cruces) se descarta y se
+          // repone con un sorteo nuevo que cumple lo mismo (los sorteos siguen la secuencia de antes, asi los demas no cambian). Avenida: ya estaban a 7,2 m, no se tocan. ?estacionados=orig lo deja como estaba.
+          if (!/[?&]estacionados=orig/.test(location.search)) {
+            var PARK_OFF = 4.5, LIBRE = 3.55;
+            var libreDeCarriles = function (c) {
+              var L2 = c.camioneta ? 2.4 : 2.1, fx = Math.cos(c.rot), fz = -Math.sin(c.rot), gx = Math.sin(c.rot), gz = Math.cos(c.rot);
+              var esq = [[L2, 0.9], [L2, -0.9], [-L2, 0.9], [-L2, -0.9]].map(function (q) { return [c.x + q[0] * escala * fx + q[1] * escala * gx, c.z + q[0] * escala * fz + q[1] * escala * gz]; });
+              for (var e = 0; e < esq.length; e++) {
+                for (var s = 0; s < segsCalles.length; s++) {
+                  var sg = segsCalles[s], sx = sg[2] - sg[0], sz = sg[3] - sg[1], l2 = sx * sx + sz * sz, tt = l2 ? Math.max(0, Math.min(1, ((esq[e][0] - sg[0]) * sx + (esq[e][1] - sg[1]) * sz) / l2)) : 0;
+                  if (Math.hypot(esq[e][0] - (sg[0] + tt * sx), esq[e][1] - (sg[1] + tt * sz)) < LIBRE * escala) return false;
+                }
+              }
+              return true;
+            };
+            var corridos = 0, descartados = 0, nuevos = 0, mantenidos = [];
+            lista.forEach(function (c) {
+              if (!c.av) { c.x += c.nx * (PARK_OFF - 3.9) * escala; c.z += c.nz * (PARK_OFF - 3.9) * escala; corridos++; }
+              if (libreDeCarriles(c)) mantenidos.push(c); else descartados++;
+            });
+            lista = mantenidos;
+            while (lista.length < 45 && intentos < 8000 && rutas.length) {
+              intentos++;
+              var rt2 = rutas[Math.floor(az() * rutas.length)], pr2 = enRuta(rt2, az() * rt2.largo);
+              var lado2 = az() < 0.5 ? 1 : -1, av2 = rt2.nombre.indexOf('Avenida') === 0, off2 = (av2 ? 7.2 : PARK_OFF) * escala * lado2;
+              var x2 = pr2.x + (-pr2.dz) * off2, z2 = pr2.z + pr2.dx * off2;
+              if (dentroDeVolumen(x2 / escala, z2 / escala, 3)) continue;
+              if (enPoli(x2, z2, POLI_HUMEDAL)) continue;
+              if (colisionesEdificios.some(function (c) { return Math.hypot(x2 - c.x, z2 - c.z) < c.radio + 1.6 * escala; })) continue;
+              if (lista.some(function (o) { return Math.hypot(x2 - o.x, z2 - o.z) < 6 * escala; })) continue;
+              if (Math.hypot(x2, z2) < 14 * escala) continue;
+              if (qLoco && Math.hypot(x2 - qLoco.x, z2 - qLoco.y) < 22 * escala) continue;
+              var giro2 = Math.atan2(pr2.dz, pr2.dx) + (az() < 0.5 ? 0 : Math.PI) + (az() - 0.5) * 0.08;
+              var c2 = { x: x2, z: z2, rot: -giro2, color: pal[Math.floor(az() * pal.length)], camioneta: az() < 0.25, av: av2 };
+              if (!libreDeCarriles(c2)) continue;
+              lista.push(c2); nuevos++;
+            }
+            compC.estacionadosInfo = { corridos: corridos, descartados: descartados, repuestos: nuevos, total: lista.length };
           }
           var n = lista.length; if (!n) return;
           var cuerpo = instanciada(caja(), '#ffffff', n), cabina = instanciada(caja(), '#3C4A55', n), ruedas = instanciada(geoRueda, '#1A1A1A', n * 4);
@@ -4010,7 +4420,7 @@
 
         this.vida = function (dt) {
           var t = performance.now();
-          if (FRENO_ENTRE) frenarPorVehiculos(dt); actualizarColectivos(dt); actualizarBus(dt); actualizarAutoRadio(dt); actualizarPerros(dt, t); actualizarPersonas(dt);
+          if (FRENO_ENTRE) frenarPorVehiculos(dt); actualizarColectivos(dt); actualizarBus(dt); actualizarAutoRadio(dt); bocinaVecinos(dt); actualizarPerros(dt, t); actualizarPersonas(dt);
         };
         this.vida(16);   // primer cuadro
 
@@ -4432,7 +4842,7 @@
           var E = escala, ALTO_POSTE = 3.4, PLACA_L = 2.6, PLACA_H = 0.5, SEP = 0.05, TOL_T = 3.0;   // metros reales
           var vias = datos.calles.map(function (c) { return { nombre: c.nombre, ancho: c.nombre.indexOf('Avenida') === 0 ? 16.2 : 9, pts: c.pts.map(function (q) { return aEscena(q[0], q[1]); }) }; })
             .concat(PASAJES.map(function (q) { return { nombre: q.nombre, ancho: q.ancho, pts: q.puntos }; }));
-          function nombreMostrado(n) { return n.replace(/^Pje\.? /, 'Pasaje ').replace(/(^|\s)([a-záéíóúñ])/g, function (m, s, c) { return s + c.toUpperCase(); }); }   // «Pje X» -> «Pasaje X»; mayuscula solo al inicio de cada palabra (con \b la «ñ» rompia el nombre)
+          function nombreMostrado(n) { n = window.nmNombre(n); return n.replace(/^Pje\.? /, 'Pasaje ').replace(/(^|\s)([a-záéíóúñ])/g, function (m, s, c) { return s + c.toUpperCase(); }); }   // «Pje X» -> «Pasaje X»; mayuscula solo al inicio de cada palabra (con \b la «ñ» rompia el nombre)
           function sinNombre(n) { return n === 'Pasaje'; }   // en los datos hay un «Pasaje» sin nombre propio: no se rotula
           function tangente(v, x, z) {   // direccion unitaria del tramo de la via mas cercano al punto
             var mejor = Infinity, dx = 1, dz = 0;
@@ -4519,6 +4929,7 @@
           if (!letreros.length) return;
           // 3) atlas de nombres (canvas): 2 columnas de 512 x 96 px
           var nombresU = []; letreros.forEach(function (l) { l.placas.forEach(function (p) { if (nombresU.indexOf(p.nombre) < 0) nombresU.push(p.nombre); }); });
+          comp.letrerosNombres = nombresU;   // (solo lectura, para las pruebas)
           var CW = 512, CH = 96, cols = 2, filas = Math.ceil(nombresU.length / cols), cv = document.createElement('canvas'); cv.width = CW * cols; cv.height = CH * filas;
           var cx2 = cv.getContext('2d'); cx2.textAlign = 'center'; cx2.textBaseline = 'middle';
           nombresU.forEach(function (n, k) {
