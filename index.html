@@ -537,7 +537,7 @@
         setInterval(function () {
           var cv = document.querySelector('a-scene').canvas; if (!cv) return;
           var q = location.search, m = [];
-          var mg = /[?&]gim=(simple|color)/.exec(q), mrad = /[?&]radio=(simple|color)/.exec(q); if (mg) m.push('gim=' + mg[1]); if (mrad) m.push('radio=' + mrad[1]); var mrf = /[?&]radiofocos=([a-z,]*)/.exec(q); if (mrf) m.push('radiofocos=' + (mrf[1] || '-')); if (/[?&]radiofoco=guia/.test(q)) m.push('radiofoco=guia'); if (/[?&]res=/.test(q)) m.push('res=' + /[?&]res=([0-9.]+)/.exec(q)[1]);
+          var nm = window.NM_MODOS; if (nm) m.push('gim=' + nm.gim, 'radio=' + nm.radio, 'foco=' + nm.radiofoco); if (/[?&]res=/.test(q)) m.push('res=' + /[?&]res=([0-9.]+)/.exec(q)[1]);
           dg.textContent = 'lienzo ' + cv.width + 'x' + cv.height + ' dpr ' + (window.devicePixelRatio || 1) + (m.length ? ' | ' + m.join(' ') : '');
         }, 1000);
       }
@@ -2039,20 +2039,21 @@
         // desproporcionados en relacion al barrio achicado: el bug que hacia "ver raro el mapa").
         // Pone una textura (archivo en activos/texturas/) sobre una pieza. w,h = tamano (unidades de escena) de su cara grande; tileReal = metros
         // reales que cubre una repeticion; emis > 0 la hace "autoiluminada" en esa proporcion (las salas son oscuras: sin esto un panel negro no se ve).
-        // MODOS DE PRUEBA DE FLUIDEZ EN SALAS (pedido de Jose, 7-dic; el juego por defecto no cambia). Lo caro de las salas es calcular la luz por pixel, no la textura:
-        //   ?gim=simple   -> gimnasio: paredes, suelo y peldanos CONSERVAN su textura pero con material plano (sin calcular luz; ya eran casi autoiluminadas, con la misma
-        //                    emision de antes); fotos de la exposicion con brillo propio (material plano) y SIN las 8 luces puntuales (7 fotos + vecina; la vecina pasa a material plano y conserva sus colores).
-        //   ?gim=color    -> como simple, pero ademas SIN textura: color liso (promedio de la textura, con su emision).
-        //   ?radio=simple -> radio (CECOF): paredes con su textura y material plano (conserva los 3 focos). ?radio=color -> paredes a color liso y sin el foco ancho de la repisa.
-        //   ?res=0.5      -> multiplica por 0,5 la resolucion del lienzo (entre 0,25 y 1); se ve algo mas blando. Con &stats=1 se muestra el tamano real del lienzo.
-        var MODO_GIM = (/[?&]gim=(simple|color)/.exec(location.search) || [])[1] || '', MODO_RADIO = (/[?&]radio=(simple|color)/.exec(location.search) || [])[1] || '';
+        // SALAS LIVIANAS = COMPORTAMIENTO NORMAL (decision de Jose, 7-dic, tras probarlo en Huawei Y9s y Galaxy A26 5G). Lo caro de las salas era calcular la luz por pixel, no la textura:
+        //   gimnasio: paredes, suelo y peldanos CONSERVAN su textura pero con material plano (sin calcular luz; ya eran casi autoiluminadas, con la misma emision de antes);
+        //             fotos de la exposicion y vecina con material plano (la vecina conserva sus colores); SIN las 8 luces puntuales (7 fotos + vecina). Queda el foco del mural.
+        //   radio:    paredes con su textura y material plano; el unico foco es el del cassette del tutorial y se APAGA al tomarlo (si el tutorial ya se hizo, ni se crea; Reiniciar lo vuelve a
+        //             encender); sin focos en meson y repisa; la radio y las cajas de los relatos llevan brillo propio (?radiobrillo=0.9 ajusta la radio; 0,5 se ve palida).
+        // PARA VER EL ASPECTO ANTERIOR (comparar, mostrar): ?modo=completo (todo) o por separado ?gim=completo, ?radio=completo, ?radiofoco=clasico.
+        // OTROS (solo pruebas): ?gim=color / ?radio=color = ademas sin textura (color liso); ?radiofocos=cassette,meson,repisa elige los focos (y desactiva el modo guia; =no apaga los tres);
+        //   ?res=0.5 multiplica por 0,5 la resolucion del lienzo (entre 0,25 y 1; se ve algo mas blando). Con &stats=1 el rotulo bajo el panel muestra el tamano del lienzo y los modos activos.
+        var COMPLETO = /[?&]modo=completo/.test(location.search);
+        function modoSala(nombre) { var m = new RegExp('[?&]' + nombre + '=(simple|color|completo)').exec(location.search); if (COMPLETO) return ''; if (!m) return 'simple'; return m[1] === 'completo' ? '' : m[1]; }
+        var MODO_GIM = modoSala('gim'), MODO_RADIO = modoSala('radio');
         var SIMPLE_GIM = !!MODO_GIM;
-        // ?radiofocos=cassette,meson,repisa -> deja encendidos SOLO los focos de la radio nombrados (cassette = el del cassette del tutorial; meson = radio, mapa y microfono;
-        //   repisa = los relatos). ?radiofocos=no apaga los tres. Sin el parametro: los tres (salvo radio=color, que quita el de la repisa). Solo para pruebas de fluidez.
         var RADIOFOCOS = (/[?&]radiofocos=([a-z,]*)/.exec(location.search) || [])[1];
-        // ?radiofoco=guia (propuesta de Jose, 7-dic): el unico foco de la radio es el del cassette del tutorial y se APAGA al tomar el cassette (si el tutorial ya se hizo, ni se crea);
-        //   sin focos en meson y repisa. A cambio, la radio y las cajas de los relatos llevan brillo propio (?radiobrillo=0.9 ajusta la radio; 0,5 se ve pálida). Reiniciar vuelve a encender el del cassette.
-        var RADIOGUIA = /[?&]radiofoco=guia/.test(location.search);
+        var RADIOGUIA = !COMPLETO && RADIOFOCOS === undefined && !/[?&]radiofoco=clasico/.test(location.search);
+        window.NM_MODOS = { gim: MODO_GIM || 'completo', radio: MODO_RADIO || 'completo', radiofoco: RADIOGUIA ? 'guia' : (RADIOFOCOS !== undefined ? 'focos=' + (RADIOFOCOS || '-') : 'clasico') };
         var RADIO_BRILLO = parseFloat((/[?&]radiobrillo=([0-9.]+)/.exec(location.search) || [])[1]) || 0.9;
         function focoRadio(nombre) { if (RADIOGUIA) return nombre === 'cassette' && tutEstado() === ''; return RADIOFOCOS === undefined ? (nombre !== 'repisa' || MODO_RADIO !== 'color') : RADIOFOCOS.split(',').indexOf(nombre) >= 0; }
         function texturar(el, url, tileReal, w, h, emis, simple) {
