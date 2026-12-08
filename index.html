@@ -242,8 +242,8 @@
     var AMB_PARAM = new URLSearchParams(location.search).get('ambiente');
     var AMB_VOL = AMB_PARAM === null ? 1 : Math.max(0, Math.min(2, parseFloat(AMB_PARAM) || 0));
     // 2-dic (tarde-noche): una jugadora de 10 anos en tablet sintio que el ambiente 'aun no se nota bien'. Cambios: el archivo se subio +8 dB con limitador
-    // (de -29,9 a -22,4 LUFS; original en respaldos/) y cae mas lento con la distancia (referencia 20 m y rolloff 0,45; antes 15 m y 0,9). ?ambroll=N lo ajusta.
-    var AMB_POS_M = { x: 3.3, z: 104.3 }, AMB_REF_M = 20, AMB_ROLLOFF = (function () { var v = parseFloat(new URLSearchParams(location.search).get('ambroll')); return isNaN(v) ? 0.45 : Math.max(0.05, Math.min(2, v)); })();
+    // (de -29,9 a -22,4 LUFS; original en respaldos/) y cae mas lento con la distancia (referencia 20 m y rolloff 0,3 desde el 7-dic, decision de Jose tras probarlo en el telefono; antes 0,45 y, antes de eso, 15 m y 0,9). ?ambroll=N lo ajusta.
+    var AMB_POS_M = { x: 3.3, z: 104.3 }, AMB_REF_M = 20, AMB_ROLLOFF = (function () { var v = parseFloat(new URLSearchParams(location.search).get('ambroll')); return isNaN(v) ? 0.3 : Math.max(0.05, Math.min(2, v)); })();
     var amb = window.NM_AMBIENTE = { estado: '', gain: null, objetivo: -1 };
     function iniciarAmbiente() {
       if (amb.estado || AMB_VOL <= 0) return;
@@ -465,6 +465,8 @@
     // play mudo dentro del gesto del clic, porque en iPhone/Safari un audio solo puede arrancar solo despues si antes se toco con un gesto (no probado en iPhone).
     // ?cola=no deja el comportamiento anterior.
     var colaRelatos = [];
+    // RELATOS A 64 KBPS (decision de Jose, 7-dic, tras oirlos con los subtitulos): los 9 MP3 de activos/ son mono a 64 kbps (6,4 MB en total; antes estereo a 320 kbps, 33,3 MB). Mismas duraciones
+    // (diferencia < 15 ms), asi que los tiempos de los subtitulos no cambian. Los originales estan en el historial de git y en respaldos/relatos-320kbps/.
     function relatoSonando(excepto) {
       return [].slice.call(document.querySelectorAll('audio[id^="audio-"]')).some(function (a) { return a !== excepto && !a.paused && !a.ended; });
     }
@@ -903,6 +905,23 @@
           if (!mejor || md > 20 * escala) return;
           mejor.lon = origen.lon + BASURERO_CECOF_M.x / (RAD * RADIO_TIERRA * cosLat);
           mejor.lat = origen.lat - BASURERO_CECOF_M.z / (RAD * RADIO_TIERRA);
+        })();
+
+        // BASURAL DE MAMIÑA (Jose, 7-dic: «la basura cerca de Mamiña la pondria al final de la calle, no al lado de las casas rojas»; confirmo que es el extremo NORESTE, el que da a la
+        // pampa). El monton mas cercano a ese extremo se corre EN MEMORIA a MAMINA_PASADO_M metros pasado el final, en la prolongacion de la calle (los datos de la Cooperativa no se
+        // tocan). ?basuramamina=orig lo deja donde estaba. Los 4 m son mios.
+        var MAMINA_PASADO_M = 4;
+        (function () {
+          if (/[?&]basuramamina=orig/.test(location.search)) return;
+          var cm = datos.calles.filter(function (c) { return /^mamin/i.test(c.nombre); })[0]; if (!cm || cm.pts.length < 2) return;
+          var P = cm.pts.map(function (c) { var v = aEscena(c[0], c[1]); return [v.x / escala, v.y / escala]; });   // metros reales desde el gimnasio (x este, z sur)
+          var iFin = P[0][1] < P[P.length - 1][1] ? 0 : P.length - 1, fin = P[iFin], vec = P[iFin === 0 ? 1 : P.length - 2];
+          var dx = fin[0] - vec[0], dz = fin[1] - vec[1], L = Math.hypot(dx, dz) || 1, nx = fin[0] + MAMINA_PASADO_M * dx / L, nz = fin[1] + MAMINA_PASADO_M * dz / L;
+          var mejor = null, md = Infinity;
+          datos.reciclaje.forEach(function (r) { if (r.tipo !== 'basural') return; var q = aEscena(r.lon, r.lat), d = Math.hypot(q.x / escala - fin[0], q.y / escala - fin[1]); if (d < md) { md = d; mejor = r; } });
+          if (!mejor || md > 80) return;
+          mejor.lon = origen.lon + nx / (RAD * RADIO_TIERRA * cosLat);
+          mejor.lat = origen.lat - nz / (RAD * RADIO_TIERRA);
         })();
 
         // --- 2b. LIMITE DEL TERRITORIO (2-dic/3-dic, decidido por Jose con dos fotos aereas del barrio) ---
@@ -2124,14 +2143,34 @@
           var sala = crear('a-entity', { position: SALA_CECOF.x + ' ' + SALA_CECOF.y + ' ' + SALA_CECOF.z });
           raicesSala.push(sala);
           var dim = construirCaja(8, 4, sala, SALA_CECOF, { pared: { url: 'activos/texturas/panel.jpg', tile: 1.6, emis: 0.45 }, simple: MODO_RADIO });   // 8x4 METROS REALES; muros de panel acustico
-          // CARTEL junto a la puerta de salida (idea de Jose, 2-dic): avisa que la funcion del gimnasio se abre al traer los 9 relatos a la radio
-          // (el tutorial solo explica el cassette y como se coloca; el cartel, la mision). Sin tildes ni enie: la fuente de texto de A-Frame (mozillavr) no las dibuja.
+          // AFICHE junto a la puerta de salida (idea de Jose, 2-dic: avisa que la funcion del gimnasio se abre al traer los 9 relatos a la radio; el tutorial solo explica el cassette y como se coloca,
+          // el afiche, la mision). Antes era un cartel oscuro con texto 3D sin tildes; Jose (7-dic) pidio «estilo afiche, no como cartel»: papel crema con bandas verdes (el mismo lenguaje que el afiche
+          // de la campana de la fachada), dibujado en un canvas (con tilde y eñe), un 9 grande sobre un circulo rojo. Misma posicion (a la izquierda de la puerta). Medidas y colores, mios. ?afiche=no vuelve al cartel.
           (function () {
             var zc = dim.ancho / 2 - dim.grosor / 2 - 0.02 * escala;
-            crear('a-box', { width: 1.6 * escala, height: 0.85 * escala, depth: 0.03 * escala, position: (-2.1 * escala) + ' ' + (1.5 * escala) + ' ' + zc, color: '#2E2A33' }, sala);
-            crear('a-entity', { text: 'value: FUNCION EN EL GIMNASIO\nTrae los 9 relatos a la\nradio para abrirla.; align: center; color: #FFE9A8; width: ' + (1.5 * escala) + '; wrapCount: 24', position: (-2.1 * escala) + ' ' + (1.5 * escala) + ' ' + (zc - 0.02 * escala), rotation: '0 180 0' }, sala);
+            if (/[?&]afiche=no/.test(location.search)) {
+              crear('a-box', { width: 1.6 * escala, height: 0.85 * escala, depth: 0.03 * escala, position: (-2.1 * escala) + ' ' + (1.5 * escala) + ' ' + zc, color: '#2E2A33' }, sala);
+              crear('a-entity', { text: 'value: FUNCION EN EL GIMNASIO\nTrae los 9 relatos a la\nradio para abrirla.; align: center; color: #FFE9A8; width: ' + (1.5 * escala) + '; wrapCount: 24', position: (-2.1 * escala) + ' ' + (1.5 * escala) + ' ' + (zc - 0.02 * escala), rotation: '0 180 0' }, sala);
+              return;
+            }
+            var W = 1.1, H = 1.55, cv = document.createElement('canvas'); cv.width = 440; cv.height = 620;
+            var cx = cv.getContext('2d'), fam = 'bold %px system-ui, Arial, sans-serif';
+            cx.fillStyle = '#F4EBD0'; cx.fillRect(0, 0, 440, 620);
+            cx.fillStyle = '#1F5C38'; cx.fillRect(0, 0, 440, 190); cx.fillRect(0, 548, 440, 72);
+            cx.strokeStyle = '#1F5C38'; cx.lineWidth = 10; cx.strokeRect(5, 5, 430, 610);
+            cx.textAlign = 'center'; cx.textBaseline = 'middle';
+            cx.fillStyle = '#FFE9A8'; cx.font = fam.replace('%', 58); cx.fillText('FUNCIÓN', 220, 52);
+            cx.fillStyle = '#FFFFFF'; cx.font = fam.replace('%', 44); cx.fillText('EN EL GIMNASIO', 220, 112);
+            cx.fillStyle = '#FFE9A8'; cx.fillRect(110, 152, 220, 5);
+            cx.fillStyle = '#C0392B'; cx.beginPath(); cx.arc(220, 292, 82, 0, Math.PI * 2); cx.fill();
+            cx.fillStyle = '#FFFFFF'; cx.font = fam.replace('%', 120); cx.fillText('9', 220, 300);
+            cx.fillStyle = '#2E2A33'; cx.font = fam.replace('%', 46); cx.fillText('RELATOS', 220, 412);
+            cx.font = fam.replace('%', 32); cx.fillText('Trae los 9 relatos', 220, 470); cx.fillText('a la radio para abrirla', 220, 510);
+            cx.fillStyle = '#FFFFFF'; cx.font = fam.replace('%', 30); cx.fillText('NORTE FLOW', 220, 586);
+            var tex = new THREE.CanvasTexture(cv); if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+            var af = crear('a-entity', { position: (-2.1 * escala) + ' ' + (1.75 * escala) + ' ' + (zc - 0.02 * escala), rotation: '0 180 0' }, sala);
+            af.setObject3D('mesh', new THREE.Mesh(new THREE.PlaneGeometry(W * escala, H * escala), new THREE.MeshBasicMaterial({ map: tex })));
           })();
-
           // ===== REARME DEL CECOF (4-dic, pedido de Jose) =====
           // Meson contra la pared frente a la puerta (fondo, -z), con la radio a un lado, el mapa como un papel, un microfono de estudio y una silla de
           // oficina. Pidio Jose: que existan y donde van. Medidas, colores y forma son del asistente (ESTIMADAS): se ajustan en MES / constantes de abajo.
@@ -2688,6 +2727,21 @@
             var cl = parseFloat(new URLSearchParams(location.search).get('cassettelado')), CASSETTE_DERECHA_M = isNaN(cl) ? 1.8 : cl;
             offColeccionable = { x: (vol.cx + fr * vol.ux - CASSETTE_DERECHA_M * vol.vx) * escala - q.x, z: (vol.cz + fr * vol.uz - CASSETTE_DERECHA_M * vol.vz) * escala - q.y };
           }
+          // CASSETTE DE LA CANCHA (Jose, 7-dic: «lo pondria en la entrada de la cancha, no donde esta la pelota»). Antes estaba en el centro de la cancha, donde esta la pelota. Ahora va
+          // ADENTRO de la reja, junto a la puerta (la puerta esta en el lado largo mas cercano a una calle, mismo calculo que la reja; AFUERA caia sobre la calzada), a 1,6 m de la reja y
+          // 2,2 m al costado de la puerta para no taparla (igual que en el gimnasio y el CECOF, que van a un lado). Distancias mias, no de Jose. ?cassettecancha=centro lo deja donde estaba.
+          if (p.nombre === 'cancha de Rancagua' && !/[?&]cassettecancha=centro/.test(location.search) && VOLUMENES.multicancha && !/[?&]reja=no/.test(location.search)) (function () {
+            var vm = VOLUMENES.multicancha, mejorL = [Infinity, 1];
+            [1, -1].forEach(function (sg) {
+              var px = (vm.cx + sg * (vm.ancho / 2) * vm.vx) * escala, pz = (vm.cz + sg * (vm.ancho / 2) * vm.vz) * escala;
+              segsCalles.forEach(function (sgm) {
+                var sx = sgm[2] - sgm[0], sz = sgm[3] - sgm[1], l2 = sx * sx + sz * sz, tt = l2 ? Math.max(0, Math.min(1, ((px - sgm[0]) * sx + (pz - sgm[1]) * sz) / l2)) : 0;
+                var d = Math.hypot(px - sgm[0] - tt * sx, pz - sgm[1] - tt * sz); if (d < mejorL[0]) mejorL = [d, sg];
+              });
+            });
+            var sgL = mejorL[1], afuera = vm.ancho / 2 - 1.6, lateral = 2.2;
+            offColeccionable = { x: (vm.cx + sgL * afuera * vm.vx + lateral * vm.ux) * escala - q.x, z: (vm.cz + sgL * afuera * vm.vz + lateral * vm.uz) * escala - q.y };
+          })();
           offCartel = offColeccionable;
           var coleccionable = crear('a-entity', { position: offColeccionable.x + ' 0 ' + offColeccionable.z }, marca);
           if (p.audio) {
@@ -2726,6 +2780,27 @@
               width: 0.12 * escala, height: 2 * escala, depth: 1 * escala,
               position: (hx + 0.06 * escala) + ' ' + escala + ' 0', color: '#8C6A46', class: 'clickable'
             }, volEl);
+            // AFICHE DE LA CAMPANA (idea de Jose, 7-dic, tras la prueba de la jugadora de 15 anos que no sabia para que servian los basureros): en la FACHADA del CECOF, a la IZQUIERDA de
+            // la puerta (de frente a ella, hacia el lado del basurero), con el texto «campaña barrio limpio - gran concierto de cierre - ayúdanos a limpiar». Primero estuvo dentro de la sala
+            // (7-dic) y Jose lo pidio afuera. Va dibujado en un canvas (la fuente 3D no tiene tilde ni eñe): 1 malla. Medidas y colores son mios, no de Jose. ?afiche=no lo quita.
+            if (esCecof && !/[?&]afiche=no/.test(location.search)) (function () {
+              var W = 1.1, H = 1.55, cvA = document.createElement('canvas'); cvA.width = 440; cvA.height = 620;
+              var cxA = cvA.getContext('2d'), fam = 'bold %px system-ui, Arial, sans-serif';
+              cxA.fillStyle = '#F4EBD0'; cxA.fillRect(0, 0, 440, 620);
+              cxA.fillStyle = '#1F5C38'; cxA.fillRect(0, 0, 440, 222); cxA.fillRect(0, 528, 440, 92);
+              cxA.strokeStyle = '#1F5C38'; cxA.lineWidth = 10; cxA.strokeRect(5, 5, 430, 610);
+              cxA.textAlign = 'center'; cxA.textBaseline = 'middle';
+              cxA.fillStyle = '#FFE9A8'; cxA.font = fam.replace('%', 54); cxA.fillText('CAMPAÑA', 220, 46);
+              cxA.fillStyle = '#FFFFFF'; cxA.font = fam.replace('%', 58); cxA.fillText('BARRIO', 220, 112); cxA.fillText('LIMPIO', 220, 176);
+              cxA.fillStyle = '#2E2A33'; cxA.font = fam.replace('%', 40); cxA.fillText('GRAN', 220, 268); cxA.fillText('CONCIERTO', 220, 316); cxA.fillText('DE CIERRE', 220, 364);
+              cxA.fillStyle = '#C0392B'; cxA.fillRect(70, 408, 300, 6);
+              cxA.fillStyle = '#2E2A33'; cxA.font = fam.replace('%', 34); cxA.fillText('Ayúdanos', 220, 456); cxA.fillText('a limpiar', 220, 498);
+              cxA.fillStyle = '#FFFFFF'; cxA.font = fam.replace('%', 30); cxA.fillText('NORTE FLOW', 220, 576);
+              var texA = new THREE.CanvasTexture(cvA); if (THREE.SRGBColorSpace) texA.colorSpace = THREE.SRGBColorSpace; texA.anisotropy = 4;
+              // eje local z = hacia la izquierda de quien mira la puerta (basurero); x = hacia la calle. La puerta mide 1 m (z -0,5 a 0,5): el afiche va a 2,6 m de su centro
+              var afiche = crear('a-entity', { position: (hx + 0.07 * escala) + ' ' + (1.65 * escala) + ' ' + (2.6 * escala), rotation: '0 90 0' }, volEl);
+              afiche.setObject3D('mesh', new THREE.Mesh(new THREE.PlaneGeometry(W * escala, H * escala), new THREE.MeshBasicMaterial({ map: texA, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
+            })();
             // al salir se aparece 2,6 m delante de la puerta, mirando hacia ella
             var d1 = vol.largo / 2 + 2.6, d0 = vol.largo / 2;
             var salida = { x: (vol.cx + d1 * vol.ux) * escala, z: (vol.cz + d1 * vol.uz) * escala,
@@ -3437,8 +3512,18 @@
           crear('a-box', { width: 10 * escala, height: 2.6 * escala, depth: 2.5 * escala, position: '0 ' + (1.7 * escala) + ' 0', color: '#F1EFE6' }, bus);
           crear('a-box', { width: 9 * escala, height: 0.9 * escala, depth: 2.54 * escala, position: '0 ' + (2.2 * escala) + ' 0', color: '#2C3B47' }, bus);
           crear('a-box', { width: 10.02 * escala, height: 0.4 * escala, depth: 2.52 * escala, position: '0 ' + (1.0 * escala) + ' 0', color: '#C8553D' }, bus);
-          crear('a-text', { value: '2', align: 'center', color: '#C8553D', width: 5 * escala, position: (5.03 * escala) + ' ' + (2.9 * escala) + ' 0', rotation: '0 90 0' }, bus);
-          crear('a-text', { value: '2', align: 'center', color: '#C8553D', width: 5 * escala, position: (-5.03 * escala) + ' ' + (2.9 * escala) + ' 0', rotation: '0 -90 0' }, bus);
+          // (Jose, 7-dic: «la micro lleva un 2 volando en la parte del frente, esta flotando; le pondria una especie de vidrio al frente y sobre eso el 2»): parabrisas (y luneta atras,
+          // para que el 2 de atras tampoco flote) = una caja de vidrio oscuro de 1,3 x 2,3 m pegada a cada extremo, y el 2 es un plano con canvas sobre el vidrio, color ambar de letrero de
+          // micro. Medidas y colores, mios. El frente es +x (el bus gira segun su sentido).
+          var cvB = document.createElement('canvas'); cvB.width = 256; cvB.height = 256; var cxB = cvB.getContext('2d');
+          cxB.fillStyle = '#FFB23E'; cxB.font = 'bold 230px system-ui, Arial, sans-serif'; cxB.textAlign = 'center'; cxB.textBaseline = 'middle'; cxB.fillText('2', 128, 140);
+          var texB = new THREE.CanvasTexture(cvB); if (THREE.SRGBColorSpace) texB.colorSpace = THREE.SRGBColorSpace; texB.anisotropy = 4;
+          [[1, 90], [-1, -90]].forEach(function (e) {
+            crear('a-box', { width: 0.06 * escala, height: 1.3 * escala, depth: 2.3 * escala, position: (e[0] * 5.02 * escala) + ' ' + (2.35 * escala) + ' 0', material: 'shader: standard; color: #35505F; roughness: 0.2; metalness: 0.3' }, bus);
+            // el 2 va en el lado del PASAJERO (derecha de la micro = +z local; el chofer va a la izquierda = -z): visto de frente queda a la izquierda del vidrio (Jose, 7-dic)
+            var dos = crear('a-entity', { position: (e[0] * 5.07 * escala) + ' ' + (2.38 * escala) + ' ' + (0.55 * escala), rotation: '0 ' + e[1] + ' 0' }, bus);
+            dos.setObject3D('mesh', new THREE.Mesh(new THREE.PlaneGeometry(1.0 * escala, 1.0 * escala), new THREE.MeshBasicMaterial({ map: texB, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
+          });
           [[3.2, 1.2], [3.2, -1.2], [-3.2, 1.2], [-3.2, -1.2]].forEach(function (rw) {
             crear('a-cylinder', { radius: 0.5 * escala, height: 0.3 * escala, rotation: '90 0 0', position: (rw[0] * escala) + ' ' + (0.5 * escala) + ' ' + (rw[1] * escala), color: '#1A1A1A', 'segments-radial': 10, 'segments-height': 1 }, bus);
           });
@@ -4432,6 +4517,12 @@
             var PARK_OFF = 4.5, LIBRE = 3.55;
             var libreDeCarriles = function (c) {
               var L2 = c.camioneta ? 2.4 : 2.1, fx = Math.cos(c.rot), fz = -Math.sin(c.rot), gx = Math.sin(c.rot), gz = Math.cos(c.rot);
+              // (Jose, 7-dic: «hay una persona detras del jardin, al lado del gimnasio, la que avisa por la basura, que quedo adentro de un auto amarillo estacionado»): los vecinos se colocan
+              // ANTES que los autos y no sabian de ellos. Ahora un estacionado que quedaria a menos de 1,3 m (reales) de un vecino se descarta y se repone con otro sorteo. ?vecinoauto=orig lo quita.
+              if (!/[?&]vecinoauto=orig/.test(location.search) && typeof vecinosInfo !== 'undefined') for (var vi = 0; vi < vecinosInfo.length; vi++) {
+                var vdx = vecinosInfo[vi].x * escala - c.x, vdz = vecinosInfo[vi].z * escala - c.z, vlx = vdx * fx + vdz * fz, vlz = vdx * gx + vdz * gz;
+                if (Math.abs(vlx) < L2 * escala + 1.3 * escala && Math.abs(vlz) < 0.9 * escala + 1.3 * escala) return false;
+              }
               var esq = [[L2, 0.9], [L2, -0.9], [-L2, 0.9], [-L2, -0.9]].map(function (q) { return [c.x + q[0] * escala * fx + q[1] * escala * gx, c.z + q[0] * escala * fz + q[1] * escala * gz]; });
               for (var e = 0; e < esq.length; e++) {
                 for (var s = 0; s < segsCalles.length; s++) {
@@ -4463,7 +4554,7 @@
               if (!libreDeCarriles(c2)) continue;
               lista.push(c2); nuevos++;
             }
-            compC.estacionadosInfo = { corridos: corridos, descartados: descartados, repuestos: nuevos, total: lista.length };
+            compC.estacionadosInfo = { corridos: corridos, descartados: descartados, repuestos: nuevos, total: lista.length, lista: lista.map(function (c) { return { x: +(c.x / escala).toFixed(1), z: +(c.z / escala).toFixed(1), rot: c.rot, color: c.color, camioneta: !!c.camioneta }; }) };
           }
           var n = lista.length; if (!n) return;
           var cuerpo = instanciada(caja(), '#ffffff', n), cabina = instanciada(caja(), '#3C4A55', n), ruedas = instanciada(geoRueda, '#1A1A1A', n * 4);
@@ -5370,15 +5461,15 @@
       <!-- Sonidos cortos de los clics de extraccion (componente oficial "sound", posicional) -->
       <audio id="snd-golpe" src="activos/golpe.mp3" preload="auto"></audio>
       <audio id="snd-campana" src="activos/campana.mp3" preload="auto"></audio>
-      <audio id="audio-gimnasio" src="activos/gimnasio.mp3" preload="auto"></audio>
-      <audio id="audio-radio" src="activos/radio.mp3" preload="auto"></audio>
-      <audio id="audio-cecof" src="activos/cecof.mp3" preload="auto"></audio>
-      <audio id="audio-comida-rapida" src="activos/comida-rapida.mp3" preload="auto"></audio>
-      <audio id="audio-perritos" src="activos/perritos.mp3" preload="auto"></audio>
-      <audio id="audio-casas" src="activos/casas.mp3" preload="auto"></audio>
-      <audio id="audio-cancha" src="activos/cancha.mp3" preload="auto"></audio>
-      <audio id="audio-locomocion" src="activos/locomocion.mp3" preload="auto"></audio>
-      <audio id="audio-huerta" src="activos/huerta.mp3" preload="auto"></audio>
+      <audio id="audio-gimnasio" src="activos/gimnasio.mp3?v=20261207" preload="auto"></audio>
+      <audio id="audio-radio" src="activos/radio.mp3?v=20261207" preload="auto"></audio>
+      <audio id="audio-cecof" src="activos/cecof.mp3?v=20261207" preload="auto"></audio>
+      <audio id="audio-comida-rapida" src="activos/comida-rapida.mp3?v=20261207" preload="auto"></audio>
+      <audio id="audio-perritos" src="activos/perritos.mp3?v=20261207" preload="auto"></audio>
+      <audio id="audio-casas" src="activos/casas.mp3?v=20261207" preload="auto"></audio>
+      <audio id="audio-cancha" src="activos/cancha.mp3?v=20261207" preload="auto"></audio>
+      <audio id="audio-locomocion" src="activos/locomocion.mp3?v=20261207" preload="auto"></audio>
+      <audio id="audio-huerta" src="activos/huerta.mp3?v=20261207" preload="auto"></audio>
       <!-- Foto real del mural pintado en el gimnasio (se muestra completa e iluminada en su sala). -->
       <img id="mural-completo" src="activos/mural/mural-completo%20recortado.jpg">
       <img id="tex-repisa" src="activos/texturas/repisa.png">
