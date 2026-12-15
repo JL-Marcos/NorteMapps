@@ -11,6 +11,7 @@
        (longitud y latitud en grados). Quedan guardados en window.NORTE_MAPS.
        Este archivo debe cargarse ANTES de los componentes, que lo usan. -->
   <script src="activos/norte-maps-datos.js"></script>
+  <script src="activos/barrio-sin-google.js"></script>   <!-- version SIN datos de Google: perimetro, huellas del plan regulador, relleno por regla (ver herramientas/generar_barrio_sin_google.py). ?google=si vuelve a la version anterior -->
 
   <style>
     /* Ayuda: una pestana "? Ayuda" abajo a la izquierda que se despliega y se guarda (HTML normal, fuera de la escena 3D) */
@@ -49,9 +50,21 @@
     #reproductor button { border: 0; border-radius: 50%; width: 32px; height: 32px; background: #8FE6FF; color: #0B2A33; font-size: 15px; cursor: pointer; padding: 0; }
     #aviso { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); z-index: 15; display: none; max-width: 80vw;
              background: rgba(30,120,60,0.95); color: #fff; padding: 10px 16px; border-radius: 8px; font: 14px system-ui, sans-serif; text-align: center; }
-    #dialogo { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 16; display: none; width: max-content; max-width: min(90vw, 540px);
-               background: rgba(255,255,255,0.96); color: #1b1b1b; padding: 10px 16px 11px; border-radius: 14px; font: 15px/1.38 system-ui, sans-serif; box-shadow: 0 4px 18px rgba(0,0,0,0.35); cursor: pointer; }
+    /* Burbuja de dialogo de los vecinos. (9-dic, decision de Jose) Mas arriba que antes, para no tapar el joystick, los subtitulos ni el reproductor, y con el fondo
+       ligeramente traslucido (0.96 -> 0.84). En telefono (body.tactil) sube sobre el joystick (que ocupa de 64 a 192 px desde abajo). */
+    #dialogo { position: fixed; left: 50%; bottom: 112px; transform: translateX(-50%); z-index: 16; display: none; width: max-content; max-width: min(90vw, 540px);
+               background: rgba(255,255,255,0.84); color: #1b1b1b; padding: 10px 16px 11px; border-radius: 14px; font: 15px/1.38 system-ui, sans-serif; box-shadow: 0 4px 18px rgba(0,0,0,0.35); cursor: pointer; }
+    body.tactil #dialogo { bottom: 208px; }
+    @media (max-height: 480px) { body.tactil #dialogo { bottom: 172px; max-width: 60vw; } }
     #dialogo b { display: block; font-size: 12px; letter-spacing: 0.03em; color: #0B6A80; margin-bottom: 2px; }
+    /* PORTADA (9-dic, idea de Jose): al abrir se ve solo el titulo y el mapa del mural; hay que tocarlo para entrar (y de paso el clic desbloquea el audio del navegador).
+       ?portada=no la salta (pruebas automaticas y videos). */
+    #portada { position: fixed; inset: 0; z-index: 100000; background: #101214; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+               cursor: pointer; transition: opacity 0.5s ease; -webkit-tap-highlight-color: transparent; }
+    #portada.saliendo { opacity: 0; pointer-events: none; }
+    #portada img { max-width: 94vw; max-height: 76vh; border-radius: 10px; box-shadow: 0 8px 40px rgba(0,0,0,0.6); }
+    #portada p { margin: 0; color: #FFE9A8; font: 700 16px/1.3 system-ui, sans-serif; letter-spacing: 0.04em; text-align: center; animation: portadaLatido 1.8s ease-in-out infinite; }
+    @keyframes portadaLatido { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
     @media (max-width: 520px) { #contador-recoleccion .txt-largo { display: none; } }
     /* Telefono vertical (3-dic, aviso de Jose: el minimapa y su cuadro quedaban muy grandes): contador mas chico y minimapa pegado debajo; el tamano del minimapa lo fija ajustarMini() segun la pantalla.
        El cartel de objetivo se corre a la izquierda y se acota para no taparse con el minimapa. */
@@ -873,6 +886,56 @@
         var escala = param > 0 ? param : this.data.escala;
         this.escala = escala; window.ESCALA_SON = escala; this._sinCulling = /[?&]culling=no/.test(location.search);
         var params = new URLSearchParams(location.search);
+        // ?sat=N sube la saturacion de TODOS los colores del mundo (casas, arboles, entorno) sin costo de rendimiento: se calcula una vez al cargar.
+        // POR DEFECTO 2 (decision de Jose, 14-dic, tras probar 1.25, 1.5 y 2 en su equipo); ?sat=1 deja los colores como antes. No toca texturas dibujadas ni el cielo.
+        var SAT = parseFloat(params.get('sat')) || 2;
+        function saturarRGB(a, i, k) {   // a = arreglo plano [r,g,b,...] en espacio lineal de trabajo; separa el gris (luminancia) y estira el color
+          var r = a[i], g = a[i + 1], b = a[i + 2], l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          a[i] = Math.max(0, l + (r - l) * k); a[i + 1] = Math.max(0, l + (g - l) * k); a[i + 2] = Math.max(0, l + (b - l) * k);
+        }
+        var satHechas = new WeakSet();   // arreglos ya saturados: las mallas de casas por celda COMPARTEN el mismo arreglo de colores, y saturarlo dos veces lo desborda
+        function aplicarSaturacion(raiz) {
+          if (SAT === 1) return;
+          raiz.traverse(function (o) {
+            if (!o.isMesh) return;
+            var g = o.geometry, ca = g && g.attributes && g.attributes.color;
+            if (ca && ca.itemSize === 3 && !satHechas.has(ca.array)) {   // color por vertice (casas, vecinos, arboles fusionados, ...)
+              for (var i = 0; i < ca.count * 3; i += 3) saturarRGB(ca.array, i, SAT);
+              ca.needsUpdate = true; satHechas.add(ca.array);
+            }
+            if (o.isInstancedMesh && o.instanceColor && !satHechas.has(o.instanceColor.array)) {   // arboles y otros instanciados con color por instancia
+              for (var j = 0; j < o.instanceColor.count * 3; j += 3) saturarRGB(o.instanceColor.array, j, SAT);
+              o.instanceColor.needsUpdate = true; satHechas.add(o.instanceColor.array);
+            }
+            var ms = Array.isArray(o.material) ? o.material : [o.material];
+            ms.forEach(function (m) {   // color de material (sin textura, no Basic: el cielo y los letreros quedan igual)
+              if (!m || !m.color || m.isMeshBasicMaterial || m.map || m.userData.satHecha) return;
+              var t = [m.color.r, m.color.g, m.color.b]; saturarRGB(t, 0, SAT); m.color.setRGB(t[0], t[1], t[2]); m.userData.satHecha = true;
+            });
+          });
+        }
+        // ?brillo=0.4 baja la rugosidad de los materiales de color por vertice (casas, vecinos, arboles): 1 = mate (como antes); 0.3 a 0.6 = con brillo de luz del sol.
+        // Sin mapa de entorno el brillo solo se ve como un reflejo del sol en las caras; no cuesta llamadas de dibujo.
+        var BRILLO = parseFloat(params.get('brillo'));
+        function aplicarBrillo(raiz) {
+          if (isNaN(BRILLO)) return;
+          raiz.traverse(function (o) {
+            if (!o.isMesh) return;
+            (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) { if (m && m.isMeshStandardMaterial && m.vertexColors && !m.map) m.roughness = BRILLO; });
+          });
+        }
+        // ?entorno=1 (EXPERIMENTAL) agrega un mapa de entorno simple (degradado cielo-horizonte-suelo) para que los materiales con brillo reflejen algo; sin el, ?brillo=
+        // casi no se nota. Tambien sube un poco la luz de todas las superficies. ?entorno=1&entorno_i=0.4 regula la intensidad (0.6 por defecto). Costo en fps SIN MEDIR en telefono.
+        function aplicarEntorno(sc) {
+          if (params.get('entorno') !== '1' || !sc.renderer || sc.object3D.environment) return;
+          var cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; var cx = cv.getContext('2d'), g = cx.createLinearGradient(0, 0, 0, 128);
+          g.addColorStop(0, '#5E9BD6'); g.addColorStop(0.48, '#EAF1F6'); g.addColorStop(0.52, '#B9B28F'); g.addColorStop(1, '#6E7358'); cx.fillStyle = g; cx.fillRect(0, 0, 256, 128);
+          var tx = new THREE.CanvasTexture(cv); tx.mapping = THREE.EquirectangularReflectionMapping; if (THREE.SRGBColorSpace) tx.colorSpace = THREE.SRGBColorSpace;
+          var pm = new THREE.PMREMGenerator(sc.renderer), rt = pm.fromEquirectangular(tx);
+          sc.object3D.environment = rt.texture; sc.object3D.environmentIntensity = parseFloat(params.get('entorno_i')) || 0.6; pm.dispose(); tx.dispose();
+        }
+        window.addEventListener('load', function () { setTimeout(function () { var sc0 = document.querySelector('a-scene'); if (sc0 && sc0.object3D) { aplicarSaturacion(sc0.object3D); aplicarBrillo(sc0.object3D); aplicarEntorno(sc0); } }, 2500); });
+        setTimeout(function () { var sc1 = document.querySelector('a-scene'); if (sc1 && sc1.object3D) { aplicarSaturacion(sc1.object3D); aplicarBrillo(sc1.object3D); aplicarEntorno(sc1); } }, 6000);   // segunda pasada: lo que se crea mas tarde (los marcados no se repiten)
         var mostrarRelleno = params.get('relleno') !== 'no';
         // DETALLES DEL BARRIO (pedido de Jose, 2-dic, por etapas para comparar la fluidez en el telefono): ?detalles=0..3 (por defecto 3).
         //   0 = como antes (nada de lo nuevo); 1 = juncos y troncos sin tapas + arboles de otras formas (copa redonda, cipres), arbustos, matorrales en zonas vacias y
@@ -931,11 +994,38 @@
         // Locomocion y rellena las dos bahias del este (que se cierran con vegetacion). ?limite=orig vuelve al poligono original.
         var TERR_NUEVO_M = [[-249.2,-18.1],[-194.2,33.2],[-263.8,113.9],[-313.3,174.4],[-370.2,222],[-364.7,258.7],[-320.7,328.3],[-251,370.5],[-234.5,387],[-186.9,410.8],[-117.2,453],[0.2,427.9],[13.1,431.1],[25.4,413.9],[39.8,393.0],[52.6,374.2],[59.8,360.9],[68.5,348.4],[81.0,328.8],[89.8,312.2],[122.9,310],[154.1,295.3],[188.9,295.3],[253,346.7],[283.7,369.0],[488.1,100.4],[426.6,55.7],[278.7,84.6],[236.5,5.7],[153,6],[142,-12],[132,-32],[112,-55],[90,-70],[68,-76],[50,-90],[29,-104],[4,-122],[-13,-138],[-37,-150],[-54,-155],[-89,-147],[-123,-135],[-158,-110],[-200,-114],[-240,-94],[-262,-58]];
         var usarLimiteNuevo = params.get('limite') !== 'orig';
+        // ===== GUIA DE LA VERSION «SIN GOOGLE» (9-dic) =====
+        // SG es el objeto que trae activos/barrio-sin-google.js (lo escribe herramientas/generar_barrio_sin_google.py; ahi esta la explicacion de cada regla).
+        // Si SG existe, este archivo cambia SEIS cosas respecto de la version anterior: (1) perimetro del territorio, (2) lista de edificios (OSM + plan regulador +
+        // relleno), (3) calle Sedeno, (4) pasajes con nombre, (5) humedal en elipse y arboles del borde por regla, (6) basura acercada a la calle.
+        // Si SG es null (?google=si, o falta el archivo) todo funciona como en la version anterior: cada cambio esta bajo un «if (SG)» para poder volver atras.
+        // Parametros de URL utiles para probar: ?google=si (version anterior) · ?vereda=no · ?basuracalle=orig · ?arbolrojo=orig · ?sat=1 (colores como antes; por defecto es 2)
+        // · ?nieblak=1.5 (niebla mas lejos) · ?brillo=0.4 (materiales brillantes) · ?entorno=1 (reflejos, experimental) · ?portada=no (salta la portada) · ?atardecer=0.5 (fija el avance del atardecer) · ?sinniebla=1.
+        var SG = (window.NORTE_MAPS_SG && params.get('google') !== 'si') ? window.NORTE_MAPS_SG : null;   // version sin Google (rama sin-google)
+        // BASURA CERCA DE LA CALLE (Jose, 9-dic, version sin Google: «acercar la basura a la calle mas cercana»). El generador calcula, para cada punto de reciclaje que quedaba a mas de 10 m
+        // de la calzada, un sitio a 3 m del borde de la calzada mas cercana (regla del agente; no cambia el archivo de datos de la Cooperativa). Los dos que ya corre este archivo en memoria
+        // (basurero del CECOF y basural de Mamina) quedan fuera. ?basuracalle=orig los deja donde estaban.
+        if (SG && SG.basura && params.get('basuracalle') !== 'orig') SG.basura.forEach(function (b) {
+          var r = datos.reciclaje[b.i]; if (!r) return;
+          r.lon = origen.lon + b.a[0] / (RAD * RADIO_TIERRA * cosLat);
+          r.lat = origen.lat - b.a[1] / (RAD * RADIO_TIERRA);
+        });
         datos.territorioOriginal = datos.territorio;
         if (usarLimiteNuevo) {
           var mLon = 1 / (RAD * RADIO_TIERRA * cosLat), mLat = 1 / (RAD * RADIO_TIERRA);
-          var terrN = TERR_NUEVO_M.map(function (p) { return [origen.lon + p[0] * mLon, origen.lat - p[1] * mLat]; });
+          var terrN = (SG ? SG.perimetro : TERR_NUEVO_M).map(function (p) { return [origen.lon + p[0] * mLon, origen.lat - p[1] * mLat]; });
           terrN.push(terrN[0]); datos.territorio = terrN;
+        }
+        // VERSION SIN GOOGLE: edificios = OSM reales dentro del perimetro + huellas del plan regulador + relleno por regla (todo calculado en
+        // herramientas/generar_barrio_sin_google.py). Se reemplaza la lista completa: ya no se usan las 190 casas de la foto, las 50 del campamento
+        // trazado en foto, los 5 pasajes trazados a ojo, ni los 576 rellenos anteriores. Se agrega la calle Sedeno (OpenStreetMap).
+        if (SG) {
+          var mLonS = 1 / (RAD * RADIO_TIERRA * cosLat), mLatS = 1 / (RAD * RADIO_TIERRA), base0 = datos.edificios || [];
+          var gpS = function (c) { return [origen.lon + c[0] * mLonS, origen.lat - c[1] * mLatS]; };
+          datos.edificios = SG.osm_idx.map(function (k) { return base0[k]; })
+            .concat(SG.pr.map(function (pl) { return { tipo: 'house', nombre: '', alto: 3.2, real: true, fuente: 'plan regulador', pts: pl.map(gpS) }; }))
+            .concat(SG.relleno.map(function (r) { return { tipo: 'relleno', nombre: '', alto: 3.1, real: false, camp: r.t === 'camp', pts: r.p.map(gpS) }; }));
+          datos.calles = (datos.calles || []).concat([{ nombre: 'Sedeno', pts: SG.sedeno }]);
         }
 
         // --- 3. Ayudas ---
@@ -1063,6 +1153,16 @@
         geoCalles.setIndex(idx);
         geoCalles.computeVertexNormals();
         el.setObject3D('calles', malla(geoCalles, '#7C7C78', -1));
+        var VEREDA_M = 1.5 * escala, VEREDAS_ON = !!SG && !/[?&]vereda=no/.test(location.search), COLOR_VEREDA = '#B9B5AC';
+        if (VEREDAS_ON) {   // vereda: franja clara de 1,5 m a cada lado de la calzada (se dibuja antes que las calzadas)
+          pos = []; idx = [];
+          datos.calles.forEach(function (calle) {
+            agregarCinta(calle.pts.map(function (p) { return aEscena(p[0], p[1]); }), (calle.nombre.indexOf('Avenida') === 0 ? anchoCalle * 1.8 : anchoCalle) + 2 * VEREDA_M);
+          });
+          var geoVer = new THREE.BufferGeometry();
+          geoVer.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geoVer.setIndex(idx); geoVer.computeVertexNormals();
+          el.setObject3D('veredas', malla(geoVer, COLOR_VEREDA, -1.8));
+        }
 
         // --- 7b. PASAJES (4-dic, pedido de Jose): los pasajes que se ven en la foto aerea (referencias/humedal y casas.png) y que NO estan en el mapa de la
         // Cooperativa, o sea que los ninos no los incluyeron en su recorrido. Se dibujan con un gris mas calido y angosto para distinguirlos de las calles.
@@ -1085,7 +1185,15 @@
           // de las casas de los demas pasajes. OJO: la Rancagua del juego termina a 10,8 m de Santiago (en OSM la cruza); no se extendio.
           { nombre: "Santiago", ancho: 5.5, pts: [[311.9, 105.7], [348.8, 125.4], [381.7, 147.7], [393.7, 155.2]] }
         ] : [];
+        if (SG) PASAJES = PASAJES.filter(function (q) { return q.nombre === 'Santiago'; }).concat((SG.pasajes || []).map(function (q) { return { nombre: q.nombre, ancho: q.ancho, pts: q.pts }; }));   // sin Google: se quitan los 5 pasajes trazados a ojo sobre la foto satelital; se usan los de OpenStreetMap
         PASAJES.forEach(function (q) { q.puntos = q.pts.map(function (c) { return new THREE.Vector2(c[0] * escala, c[1] * escala); }); });
+        if (SG) PASAJES.forEach(function (q) {   // sin Google: el nombre de cada pasaje se pinta en su tramo mas largo (si mide >= 14 m)
+          if (!q.nombre) return;
+          var mejor = -1, mejorLargo = 0;
+          for (var i = 0; i < q.puntos.length - 1; i++) { var L = q.puntos[i].distanceTo(q.puntos[i + 1]); if (L > mejorLargo) { mejorLargo = L; mejor = i; } }
+          if (mejor < 0 || mejorLargo < 14 * escala) return;
+          etiquetasCalles.push({ nombre: q.nombre, a: q.puntos[mejor], b: q.puntos[mejor + 1], largo: Math.min(mejorLargo, q.ancho * escala * 2.2) });
+        });
         this.PASAJES = PASAJES;
         if (PASAJES.length) {
           pos = []; idx = [];   // agregarCinta escribe en estos arreglos: se reinician para armar una malla aparte
@@ -1094,7 +1202,14 @@
           geoPas.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
           geoPas.setIndex(idx);
           geoPas.computeVertexNormals();
-          el.setObject3D('pasajes', malla(geoPas, COLOR_PASAJE, -1.5));   // se dibuja antes que las calles: donde se cruzan, manda el color de la calle
+          el.setObject3D('pasajes', malla(geoPas, COLOR_PASAJE, -1.5));
+          if (VEREDAS_ON) {
+            pos = []; idx = [];
+            PASAJES.forEach(function (q) { agregarCinta(q.puntos, q.ancho * escala + 2 * VEREDA_M); });
+            var geoVerP = new THREE.BufferGeometry();
+            geoVerP.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geoVerP.setIndex(idx); geoVerP.computeVertexNormals();
+            el.setObject3D('veredas-pasajes', malla(geoVerP, COLOR_VEREDA, -1.8));
+          }   // se dibuja antes que las calles: donde se cruzan, manda el color de la calle
         }
 
         // --- 8. Nombres de las calles: texto acostado sobre el suelo, siguiendo la calle ---
@@ -1128,6 +1243,11 @@
           // TAMANO ESTIMADO (6 m de fondo x 8,5 m de frente x 3,4 m de alto); en el mural el icono es una casa lila con franja verde.
           almacen: { cx: -7.2, cz: 66.0, ang: -148.8, largo: 6, ancho: 8.5, alto: 3.4, color: '#B9A3B8' }
         };
+        // CONTENEDOR junto al CECOF (pedido de Jose, 14-dic): posicion «A» elegida por el, paralelo a la calle Chuquicamata (rumbo 34°), a ~11 m de su calzada y ~20 m al sur del CECOF.
+        // 14-dic (Jose, tras probarlo): corrido 3,5 m «hacia atras» de la calle Antofagasta (del centro (-14; 40,5) a (-17; 38,7)).
+        // TAMANO ESTIMADO POR EL AGENTE (8,5 x 3,0 x 2,9 m: algo mayor que un contenedor de 20 pies, porque Jose lo pidio «un poco mas largo y ancho»); el color tambien.
+        // largo = eje x local (a lo largo del contenedor). ?contenedor=no lo quita (el volumen, la reja y la colision).
+        if (!/[?&]contenedor=no/.test(location.search)) VOLUMENES.contenedor = { cx: -17.0, cz: 38.7, ang: 34, largo: 8.5, ancho: 3.0, alto: 2.9, color: '#3F7D52' };   // verde (pedido de Jose, 14-dic; el tono exacto lo elegi yo)
         Object.keys(VOLUMENES).forEach(function (k) {
           var v = VOLUMENES[k], a = v.ang * Math.PI / 180;
           v.ux = Math.cos(a); v.uz = Math.sin(a);       // eje "hacia la calle"
@@ -1231,7 +1351,7 @@
         // La altura en la escena = altura real * escala * exageracion (la de ?altura=).
         var posE = [], colE = [], idxE = [];
         var colorReal = new THREE.Color('#F6E7C8'), colorRelleno = new THREE.Color('#E6E2D8');
-        var nReal = 0, nRelleno = 0;
+        var nReal = 0, nRelleno = 0, nPR = 0;
         // Colores de casa (paletas inspiradas en las fotos del barrio: madera, pintura lisa, techos de zinc). El color de
         // cada edificio se elige "al azar" pero repetible (depende de su numero), asi no cambia entre cargas.
         var PAREDES = ['#B98A5E', '#8C5A3C', '#E4E0D4', '#C86B5C', '#D9B95A', '#7F9DB5', '#8DAA8A', '#C9A0A8', '#A9A396', '#6F8FA8', '#9C7A5A'];
@@ -1452,7 +1572,7 @@
         // ?campamento=no las quita.
         var CASAS_CAMP = [[117.4, -35.1, 5.5, 8.5, -134.5], [104.1, -48.7, 6.8, 8.2, -142.0], [96.6, -54.7, 5.7, 7.8, -145.4], [97.7, -40.5, 7.5, 8.7, -150.3], [89.2, -43.5, 7.2, 7.8, -147.4], [75.8, -64.5, 6.6, 7.8, -160.7], [71.9, -53.0, 7.2, 7.3, -157.8], [45.1, -68.6, 7.1, 8.1, -148.3], [42.1, -86.1, 7.1, 8.9, -150.8], [34.6, -89.3, 6.2, 7.6, -150.7], [28.1, -94.9, 5.8, 8.1, -146.5], [35.7, -76.0, 5.9, 7.4, -145.7], [27.2, -79.1, 5.8, 7.3, -143.3], [21.8, -85.3, 5.7, 8.0, -143.4], [20.3, -100.1, 7.0, 6.9, -148.6], [12.7, -104.9, 6.4, 8.6, -148.9], [14.6, -89.7, 7.5, 7.6, -145.3], [5.1, -94.6, 7.4, 8.1, -145.1], [-2.2, -100.2, 5.7, 8.7, -140.9], [-3.5, -118.5, 6.9, 8.1, -141.5], [-11.4, -123.5, 5.9, 8.9, -130.0], [-13.5, -107.6, 6.8, 8.8, -132.7], [-19.2, -115.6, 5.5, 7.8, -131.3], [-21.3, -132.1, 5.8, 8.5, -152.6], [-29.6, -136.4, 6.7, 8.0, -147.4], [-36.8, -140.4, 6.0, 8.2, -154.0], [-26.1, -120.0, 6.6, 7.8, -159.1], [-32.9, -126.0, 6.7, 6.7, -147.5], [-42.1, -129.4, 6.8, 7.9, -154.0], [-52.6, -146.4, 5.7, 6.7, -163.1], [-55.6, -134.9, 6.7, 6.8, -157.1], [-64.2, -143.5, 6.1, 8.7, 169.8], [-73.2, -141.3, 7.2, 7.5, 167.0], [-82.5, -139.4, 7.0, 8.0, 168.4], [-63.1, -131.7, 5.6, 7.7, 162.1], [-79.0, -127.9, 7.0, 6.6, 168.6], [-97.5, -134.9, 5.9, 6.7, 155.9], [-106.9, -132.4, 5.7, 9.0, 159.2], [-114.4, -129.4, 6.0, 8.5, 160.9], [-87.1, -126.7, 5.8, 8.8, 156.6], [-94.7, -121.7, 6.6, 8.7, 161.3], [-112.1, -115.9, 7.2, 7.8, 166.6], [-121.2, -123.7, 7.4, 8.1, 151.1], [-136.4, -115.2, 5.5, 8.0, 138.1], [-144.6, -110.1, 6.9, 7.9, 145.1], [-150.3, -104.3, 6.5, 6.6, 142.4], [-121.7, -111.9, 6.3, 6.7, 146.9], [-128.5, -106.2, 6.6, 7.8, 142.2], [-135.3, -99.8, 5.8, 6.7, 142.3], [-144.5, -95.2, 7.4, 8.7, 148.4]];
         var edifExtra = [];
-        if (usarLimiteNuevo && params.get('campamento') !== 'no') {
+        if (!SG && usarLimiteNuevo && params.get('campamento') !== 'no') {
           var mLon2 = 1 / (RAD * RADIO_TIERRA * cosLat), mLat2 = 1 / (RAD * RADIO_TIERRA);
           CASAS_CAMP.forEach(function (c) {
             var a = c[4] * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), hw = c[2] / 2, hd = c[3] / 2;
@@ -1466,7 +1586,7 @@
         // pisan calzadas, edificios existentes o el exterior del territorio. Son APROXIMADAS (huella y orientacion leidas de la foto; la altura es la de relleno).
         // Posiciones: centro x,z (m), largo, ancho, angulo en grados. ?casasfoto=no las quita.
         var CASAS_FOTO = [[90.6, 214.9, 12.5, 10.7, 130.9], [118.4, 227.7, 14.4, 8.9, 137.3], [205.6, 157.4, 11.6, 10.4, 60.2], [108.5, 280.1, 13.7, 8.2, 132.9], [150.3, 275.5, 14.6, 7.5, 173.1], [235.9, 143.0, 11.9, 8.9, 128.0], [120.7, 189.3, 14.1, 7.3, 149.1], [128.4, 216.3, 12.3, 8.0, -34.1], [144.3, 197.8, 11.9, 8.2, 142.9], [188.7, 252.6, 12.8, 7.4, 144.6], [197.8, 145.5, 12.0, 7.5, 34.7], [63.7, 186.6, 12.0, 7.3, 127.2], [101.4, 195.8, 9.7, 9.0, -15.2], [310.0, 301.7, 15.8, 5.4, 124.6], [40.8, 228.9, 12.0, 7.0, 98.4], [73.3, 222.6, 10.5, 7.8, 64.5], [89.4, 193.0, 10.4, 7.8, 117.9], [53.8, 233.4, 10.2, 7.9, 123.2], [245.2, 132.6, 10.8, 7.2, 48.1], [231.7, 172.1, 11.2, 7.0, 34.5], [99.5, 158.9, 12.1, 5.7, 105.2], [110.3, 163.7, 8.4, 8.0, -173.9], [160.1, 239.4, 8.1, 7.6, 33.2], [239.8, 154.4, 8.2, 7.5, 105.1], [102.4, 228.3, 11.2, 5.5, 22.3], [87.0, 154.9, 6.5, 9.4, -42.2], [92.4, 150.0, 6.5, 9.4, -42.2], [195.3, 241.5, 10.4, 5.9, 65.6], [113.2, 208.2, 7.1, 8.5, 74.6], [150.1, 234.3, 8.4, 7.1, 75.9], [268.3, 287.4, 6.0, 9.8, -174.0], [75.3, 179.7, 8.6, 6.8, -169.0], [105.2, 269.3, 7.8, 7.4, 110.9], [203.4, 228.4, 5.7, 9.8, 151.0], [197.9, 231.5, 5.7, 9.8, 151.0], [285.4, 241.4, 10.8, 5.1, 67.8], [213.2, 170.3, 5.7, 9.7, 104.1], [100.1, 256.9, 6.6, 8.2, 86.8], [91.1, 257.4, 6.6, 8.2, 86.8], [91.5, 264.7, 6.6, 8.2, 86.8], [91.9, 272.0, 6.6, 8.2, 86.8], [92.3, 279.3, 6.6, 8.2, 86.8], [114.3, 245.9, 8.4, 6.3, 6.2], [113.5, 252.9, 8.4, 6.3, 6.2], [123.6, 246.9, 8.4, 6.3, 6.2], [122.8, 253.9, 8.4, 6.3, 6.2], [251.1, 206.9, 11.2, 4.7, 31.7], [80.1, 248.9, 5.8, 9.0, 163.2], [73.9, 250.8, 5.8, 9.0, 163.2], [67.8, 252.7, 5.8, 9.0, 163.2], [68.6, 242.1, 6.8, 7.6, 156.0], [65.1, 234.4, 6.8, 7.6, 156.0], [61.7, 245.1, 6.8, 7.6, 156.0], [54.8, 248.2, 6.8, 7.6, 156.0], [221.6, 298.9, 6.5, 7.8, 178.7], [214.3, 299.0, 6.5, 7.8, 178.7], [214.1, 290.3, 6.5, 7.8, 178.7], [207.0, 299.2, 6.5, 7.8, 178.7], [206.9, 290.5, 6.5, 7.8, 178.7], [183.4, 213.2, 6.1, 8.3, 30.7], [119.2, 263.3, 7.1, 7.0, 44.2], [124.9, 268.9, 7.1, 7.0, 44.2], [119.5, 274.5, 7.1, 7.0, 44.2], [130.6, 274.4, 7.1, 7.0, 44.2], [125.2, 280.0, 7.1, 7.0, 44.2], [136.3, 279.9, 7.1, 7.0, 44.2], [130.8, 285.5, 7.1, 7.0, 44.2], [164.8, 283.8, 6.8, 7.3, -146.8], [169.3, 277.0, 6.8, 7.3, -146.8], [173.7, 270.3, 6.8, 7.3, -146.8], [178.1, 263.5, 6.8, 7.3, -146.8], [163.0, 272.9, 6.8, 7.3, -146.8], [167.4, 266.1, 6.8, 7.3, -146.8], [171.8, 259.4, 6.8, 7.3, -146.8], [161.1, 262.0, 6.8, 7.3, -146.8], [165.5, 255.2, 6.8, 7.3, -146.8], [150.3, 264.7, 6.8, 7.3, -146.8], [154.8, 257.9, 6.8, 7.3, -146.8], [159.2, 251.1, 6.8, 7.3, -146.8], [139.6, 267.4, 6.8, 7.3, -146.8], [144.0, 260.6, 6.8, 7.3, -146.8], [148.5, 253.8, 6.8, 7.3, -146.8], [152.9, 247.0, 6.8, 7.3, -146.8], [133.3, 263.2, 6.8, 7.3, -146.8], [137.7, 256.5, 6.8, 7.3, -146.8], [142.2, 249.7, 6.8, 7.3, -146.8], [135.9, 245.6, 6.8, 7.3, -146.8], [140.3, 238.8, 6.8, 7.3, -146.8], [146.1, 287.6, 7.8, 6.0, 103.8], [137.5, 294.4, 7.8, 6.0, 103.8], [129.0, 301.2, 7.8, 6.0, 103.8], [66.5, 263.8, 6.4, 7.3, 47.3], [77.3, 263.5, 6.4, 7.3, 47.3], [71.3, 269.0, 6.4, 7.3, 47.3], [82.1, 268.8, 6.4, 7.3, 47.3], [76.2, 274.3, 6.4, 7.3, 47.3], [81.0, 279.5, 6.4, 7.3, 47.3], [90.7, 290.0, 6.4, 7.3, 47.3], [201.0, 282.0, 7.5, 6.2, -171.9], [261.9, 177.6, 8.9, 4.9, 32.0], [208.8, 237.8, 6.6, 6.6, 26.7], [215.4, 241.1, 6.6, 6.6, 26.7], [222.0, 244.4, 6.6, 6.6, 26.7], [228.6, 247.7, 6.6, 6.6, 26.7], [84.1, 167.7, 8.1, 5.2, 135.6], [80.1, 163.6, 8.1, 5.2, 135.6], [73.6, 169.9, 8.1, 5.2, 135.6], [108.7, 237.4, 8.1, 5.2, 167.6], [101.2, 245.0, 8.1, 5.2, 167.6], [100.0, 239.4, 8.1, 5.2, 167.6], [34.9, 238.5, 7.8, 5.3, 37.2], [341.5, 259.5, 6.8, 6.1, 123.1], [318.8, 244.6, 6.8, 6.1, 123.1], [337.4, 265.8, 6.8, 6.1, 123.1], [314.7, 251.0, 6.8, 6.1, 123.1], [333.2, 272.2, 6.8, 6.1, 123.1], [310.5, 257.3, 6.8, 6.1, 123.1], [329.1, 278.5, 6.8, 6.1, 123.1], [324.9, 284.9, 6.8, 6.1, 123.1], [320.8, 291.2, 6.8, 6.1, 123.1], [298.1, 276.4, 6.8, 6.1, 123.1], [304.2, 316.6, 6.8, 6.1, 123.1], [300.1, 323.0, 6.8, 6.1, 123.1], [295.9, 329.3, 6.8, 6.1, 123.1], [291.8, 335.7, 6.8, 6.1, 123.1], [287.6, 342.0, 6.8, 6.1, 123.1], [264.2, 267.5, 8.2, 5.0, 38.7], [253.0, 174.5, 7.7, 5.4, 142.4], [172.3, 215.0, 7.5, 5.4, 131.6], [166.7, 221.2, 7.5, 5.4, 131.6], [181.5, 225.7, 5.9, 6.7, 59.5], [175.0, 229.5, 5.9, 6.7, 59.5], [184.8, 231.4, 5.9, 6.7, 59.5], [178.4, 235.2, 5.9, 6.7, 59.5], [105.1, 300.9, 6.6, 6.0, -8.4], [106.1, 307.5, 6.6, 6.0, -8.4], [112.4, 299.8, 6.6, 6.0, -8.4], [113.4, 306.4, 6.6, 6.0, -8.4], [119.6, 298.7, 6.6, 6.0, -8.4], [120.6, 305.3, 6.6, 6.0, -8.4], [158.8, 206.6, 8.8, 4.4, 117.6], [199.6, 131.0, 6.7, 5.7, 169.2], [192.3, 132.4, 6.7, 5.7, 169.2], [68.3, 194.9, 6.2, 6.1, 102.4], [66.8, 201.7, 6.2, 6.1, 102.4], [60.2, 200.3, 6.2, 6.1, 102.4], [65.3, 208.5, 6.2, 6.1, 102.4], [58.7, 207.0, 6.2, 6.1, 102.4], [52.1, 205.6, 6.2, 6.1, 102.4], [63.8, 215.3, 6.2, 6.1, 102.4], [57.2, 213.8, 6.2, 6.1, 102.4], [50.6, 212.3, 6.2, 6.1, 102.4], [256.3, 182.7, 7.5, 5.1, 68.2], [251.9, 140.8, 8.4, 4.5, 33.8], [239.3, 181.9, 6.4, 5.9, 108.2], [151.8, 132.8, 9.3, 4.0, 97.3], [215.0, 274.7, 6.9, 5.3, 172.0], [115.4, 173.5, 7.2, 4.6, 177.4], [152.6, 213.0, 6.1, 5.5, -148.4], [127.0, 235.6, 5.9, 5.6, -20.2], [133.1, 233.3, 5.9, 5.6, -20.2], [61.0, 256.0, 6.3, 5.2, 52.4], [56.4, 259.5, 6.3, 5.2, 52.4], [54.6, 198.6, 7.3, 4.5, 104.5], [84.9, 224.3, 6.0, 5.4, 95.4], [109.3, 182.1, 6.0, 5.4, 13.5], [116.9, 285.4, 6.2, 5.2, 103.5], [223.8, 169.0, 9.3, 3.4, 127.8], [157.8, 290.7, 7.0, 4.5, 32.5], [164.4, 199.7, 6.7, 4.6, 47.1], [75.6, 200.6, 6.6, 4.7, 135.5], [220.3, 147.9, 6.5, 4.7, 22.5], [256.1, 219.0, 7.3, 3.7, 126.5], [83.8, 240.6, 6.9, 3.4, 35.3], [195.4, 165.8, 5.3, 4.4, 32.0], [171.8, 249.6, 5.6, 3.9, 165.0], [137.7, 185.4, 5.4, 4.0, -48.2], [281.0, 277.0, 4.9, 4.4, 71.0], [223.4, 178.2, 4.8, 4.1, 82.2], [242.3, 199.4, 4.9, 4.0, 154.9], [80.4, 325.1, 5.9, 3.3, 121.7], [325.9, 200.4, 5.0, 3.8, 12.1], [89.0, 247.4, 4.9, 3.7, 106.7], [313.1, 317.2, 4.4, 4.1, 38.1], [257.0, 199.2, 4.8, 3.4, 46.2], [165.4, 209.7, 4.5, 3.6, 136.7], [223.3, 267.0, 4.9, 3.0, 35.7], [109.2, 219.5, 4.2, 3.1, 13.5], [104.9, 204.2, 4.4, 2.8, 111.5], [265.0, 129.3, 3.9, 3.2, 123.0]];
-        if (params.get('casasfoto') !== 'no') {
+        if (!SG && params.get('casasfoto') !== 'no') {
           var mLon3 = 1 / (RAD * RADIO_TIERRA * cosLat), mLat3 = 1 / (RAD * RADIO_TIERRA);
           // Una casa leida de la foto que PISA la multicancha (con 1,5 m de holgura) se descarta en vez de empujarla contra su esquina: era una lectura dudosa
           // (casi seguro la propia estructura de la cancha) y quedaba como una casa larga y girada pegada a la reja, en la esquina de Rancagua (aviso de Jose, 3-dic).
@@ -1498,7 +1618,7 @@
         // mirando al pasaje. INVENTADAS (relleno), como las demas. Se agregan al FINAL de edifExtra, asi el n.o k de las casas anteriores no cambia. Se descartan las que quedan
         // sobre una calle o pasaje, fuera del territorio, sobre un punto de interes o (al construir) sobre otra casa. ?casaspasajes=no las quita.
         var CASAS_PASAJES_STATS = this.casasPasajes = { candidatas: 0, construidas: 0, rechazadasLugar: 0, rechazadasSolape: 0, porPasaje: {}, grupos: {} };
-        if (PASAJES.length && !/[?&]casaspasajes=no/.test(location.search)) {
+        if (!SG && PASAJES.length && !/[?&]casaspasajes=no/.test(location.search)) {
           var mLon4 = 1 / (RAD * RADIO_TIERRA * cosLat), mLat4 = 1 / (RAD * RADIO_TIERRA), limP = this.limiteTerr, rp = rngK(777001);
           var poiP = [];
           (datos.puntos || []).forEach(function (pt) { if (pt.lon != null) { var q = aEscena(pt.lon, pt.lat); poiP.push([q.x / escala, q.y / escala]); } });
@@ -1558,7 +1678,7 @@
         var ALINEA = this.alineadas = { candidatas: 0, yaAlineadas: 0, giradas: 0, ids: [], giros: [], sinCerco: 0, rechazos: { territorio: 0, pasaje: 0, calle: 0, cerco: 0, casa: 0, poi: 0, noRectangulo: 0 } };
         var ROTADAS = {}, FRENTE_PASAJE = !/[?&]frentepasaje=no/.test(location.search);
         var limAl = this.limiteTerr;
-        if (PASAJES.length && mostrarRelleno && !/[?&]alinear=no/.test(location.search)) (function () {
+        if (!SG && PASAJES.length && mostrarRelleno && !/[?&]alinear=no/.test(location.search)) (function () {
           var base = datos.edificios || [], todos = base.concat(edifExtra), poiA = [];
           (datos.puntos || []).forEach(function (pt) { if (pt.lon != null) { var q = aEscena(pt.lon, pt.lat); poiA.push([q.x, q.y]); } });
           (datos.reciclaje || []).forEach(function (r) { if (r.lon != null) { var q = aEscena(r.lon, r.lat); poiA.push([q.x, q.y]); } });
@@ -1643,7 +1763,7 @@
         })();
         var contadorRec = this.huellasRecortadas = { n: 0, ids: [] };
         // CASAS QUE JOSE PIDIO DEJAR DE UN PISO (6-dic): n.o de casa (indice en datos.edificios + relleno) de la casa verde de doble altura frente al gimnasio.
-        var CASAS_UN_PISO = [249];
+        var CASAS_UN_PISO = SG ? [] : [249];
         var casasInfo = this.casasInfo = [];
         this.holguraCalle = holguraCalle;   // para pruebas
         (datos.edificios || []).concat(edifExtra).forEach(function (e, k) {
@@ -1683,7 +1803,7 @@
                 if (fA >= 0) rec.push(pA);
                 if ((fA >= 0) !== (fB >= 0)) { var tR = fA / (fA - fB); rec.push({ x: pA.x + tR * (pB.x - pA.x), y: pA.y + tR * (pB.y - pA.y) }); }
               }
-              if (rec.length >= 3) { contorno = rec; contadorRec.n++; contadorRec.ids.push(k); }
+              if (rec.length >= 3) { contorno = rec.map(function (q) { return new THREE.Vector2(q.x, q.y); }); contadorRec.n++; contadorRec.ids.push(k); }
             }
           }
           // Si la huella pisa la multicancha, la casa se corre (hacia el lado de menor desplazamiento) hasta quedar 1,5 m fuera.
@@ -1759,7 +1879,7 @@
           pared.offsetHSL((rk() - 0.5) * 0.02, (rk() - 0.5) * 0.08, (rk() - 0.5) * 0.08);
           var techo = new THREE.Color(TECHOS[Math.floor(rk() * TECHOS.length)]);
           techo.offsetHSL(0, 0, (rk() - 0.5) * 0.06);
-          if (e.real) nReal++; else nRelleno++;
+          if (e.real) { nReal++; if (e.fuente === 'plan regulador') nPR++; } else nRelleno++;
           casasInfo.push({ k: k, real: !!e.real, alto: e.alto, doble: doble, cx: cx, cz: cz, pared: '#' + pared.getHexString() });   // para pruebas: que casa es cual
 
           // techo (a dos aguas si corresponde; la casa del Narigon queda plana: lleva el cartel encima)
@@ -1975,7 +2095,7 @@
           imPa.instanceMatrix.needsUpdate = true; imPa.frustumCulled = false; el.setObject3D('parabolicas', imPa);
         }
         this.nReal = nReal;
-        this.nRelleno = nRelleno;
+        this.nRelleno = nRelleno; this.nPR = nPR;
         this.techosInfo = { dosAguas: nTechosDosAguas, planos: nTechosPlanos, dobleAltura: nDobles, bajadasA1Piso: nBajadas };
         if (posE.length) {
           var geoE = new THREE.BufferGeometry();
@@ -2239,7 +2359,11 @@
             var raizMueble = crear('a-entity', {}, sala); var mallaMueble = F.malla('meson-cecof'); raizMueble.object3D.add(mallaMueble);
             // el mapa en papel: la foto del mural recortada que ya usa la sala del gimnasio (#mural-completo; supuesto del asistente, cambiable); 1,25 m de ancho
             var papel = crear('a-entity', { position: (MAPA_X * E) + ' ' + ((MT + 0.0075) * E) + ' ' + (MAPA_ZC * E), rotation: '0 ' + (MAPA_GIRO * 180 / Math.PI) + ' 0' }, sala);
-            crear('a-plane', { width: 1.25 * E, height: 1.25 * E * 606 / 1600, rotation: '-90 0 0', material: 'src: #mural-completo; shader: standard; roughness: 1; metalness: 0; emissive: #ffffff; emissiveIntensity: 0.12' }, papel);
+            // LUZ PROPIA (pedido de Jose, 14-dic): el mapa se dibuja con shader «flat» (sin sombreado: se ve igual con cualquier luz y de dia o atardecer, como la radio y las fotos
+            // con brillo propio). ?mapaluz=no devuelve el material anterior (con luz de la escena).
+            crear('a-plane', { width: 1.25 * E, height: 1.25 * E * 606 / 1600, rotation: '-90 0 0', material: /[?&]mapaluz=no/.test(location.search)
+              ? 'src: #mural-completo; shader: standard; roughness: 1; metalness: 0; emissive: #ffffff; emissiveIntensity: 0.12'
+              : 'src: #mural-completo; shader: flat' }, papel);
             // colisiones (circulos): el visitante no atraviesa el meson ni la silla
             for (var cx = -1.7; cx <= 1.71; cx += 0.55) colisiones.push({ x: SALA_CECOF.x + cx * E, z: SALA_CECOF.z + (MES.z) * E, radio: 0.8 * E });
             colisiones.push({ x: SALA_CECOF.x + SILLA.x * E, z: SALA_CECOF.z + SILLA.z * E, radio: 0.55 * E });
@@ -3313,7 +3437,7 @@
         // poligonos (metros reales desde el gimnasio): [x, z]
         var POLI_HUMEDAL_ORIG = [[6.7,245.4],[39.0,264.5],[74.3,295.3],[83.1,332.1],[61.1,368.8],[46.4,405.6],[-5.0,421.8],[-56.5,409.3],[-78.5,390.9],[-62.4,372.6],[-44.7,339.5],[-23.4,295.4]];
         // Humedal medido sobre la foto aerea (vegetacion oscura continua, 28 vertices): ?humedal=orig deja el poligono anterior.
-        var POLI_HUMEDAL = params.get('humedal') === 'orig' ? POLI_HUMEDAL_ORIG : [[-59.0,325.4],[-50.8,312.0],[-42.6,301.8],[-34.2,291.7],[-24.8,272.7],[-13.0,247.4],[-0.4,232.7],[12.0,234.3],[27.0,246.6],[43.6,263.0],[58.6,275.5],[71.0,287.2],[82.5,301.3],[85.9,313.0],[77.0,328.8],[64.7,347.2],[56.4,358.9],[49.7,371.4],[37.9,389.5],[24.5,410.0],[12.8,427.1],[0.4,423.9],[-12.2,401.1],[-29.7,383.9],[-56.9,378.6],[-78.2,375.1],[-80.0,363.5],[-69.5,343.7]];
+        var POLI_HUMEDAL = SG ? SG.humedal : params.get('humedal') === 'orig' ? POLI_HUMEDAL_ORIG : [[-59.0,325.4],[-50.8,312.0],[-42.6,301.8],[-34.2,291.7],[-24.8,272.7],[-13.0,247.4],[-0.4,232.7],[12.0,234.3],[27.0,246.6],[43.6,263.0],[58.6,275.5],[71.0,287.2],[82.5,301.3],[85.9,313.0],[77.0,328.8],[64.7,347.2],[56.4,358.9],[49.7,371.4],[37.9,389.5],[24.5,410.0],[12.8,427.1],[0.4,423.9],[-12.2,401.1],[-29.7,383.9],[-56.9,378.6],[-78.2,375.1],[-80.0,363.5],[-69.5,343.7]];
         var POLI_PASTO = [[-161.0,50.7],[-106.6,81.5],[-106.6,118.3],[-138.2,126.4],[-201.4,118.3],[-185.2,87.5]];
         function polig(lista, k) { return lista.map(function (q) { return new THREE.Vector2(q[0] * escala * (k || 1), -q[1] * escala * (k || 1)); }); }
         function parche(lista, tex, tileReal, orden, k) {
@@ -4147,6 +4271,45 @@
           cajasColision.push({ cx: cx, cz: cz, ux: Math.cos(a), uz: Math.sin(a), vx: -Math.sin(a), vz: Math.cos(a), hx: hx, hz: hz });
         })();
 
+        // --- CONTENEDOR + REJA PEQUENA (junto al CECOF; ver VOLUMENES.contenedor) ---
+        // Contenedor: cuerpo de color + techo + panel oscuro de puertas en el extremo -x (el lado abierto, sin reja) + dos barras de cierre. Son 5 cajas.
+        // Reja: forma de L en la esquina que mira hacia la calle (lado +z local = hacia Chuquicamata, y extremo +x local), a 1,3 m del contenedor, 1,8 m de alto.
+        // Cada tramo es UN plano con textura de barrotes (alphaTest): 2 llamadas de dibujo. La colision son 2 cajas delgadas; el contenedor tambien bloquea.
+        (function () {
+          var v = VOLUMENES.contenedor; if (!v) return;
+          var E = escala, hx = v.largo / 2 * E, hz = v.ancho / 2 * E, H = v.alto * E, a = v.ang * Math.PI / 180;
+          var cont = crear('a-entity', { position: (v.cx * E) + ' 0 ' + (v.cz * E), rotation: '0 ' + (-v.ang) + ' 0' });
+          crear('a-box', { width: 2 * hx, height: H - 0.3 * E, depth: 2 * hz, position: '0 ' + (0.3 * E + (H - 0.3 * E) / 2) + ' 0', color: v.color }, cont);         // cuerpo (sobre 0,3 m de apoyo)
+          crear('a-box', { width: 2 * hx + 0.1 * E, height: 0.12 * E, depth: 2 * hz + 0.1 * E, position: '0 ' + (H + 0.06 * E) + ' 0', color: '#2C5A3A' }, cont);   // techo
+          crear('a-box', { width: 2 * hx - 0.4 * E, height: 0.3 * E, depth: 2 * hz - 0.4 * E, position: '0 ' + (0.15 * E) + ' 0', color: '#3A3A3A' }, cont);           // patas
+          crear('a-box', { width: 0.06 * E, height: H - 0.5 * E, depth: 2 * hz - 0.2 * E, position: (-hx - 0.03 * E) + ' ' + (0.3 * E + (H - 0.5 * E) / 2) + ' 0', color: '#2E2A28' }, cont);   // puertas (extremo abierto)
+          [-0.35, 0.35].forEach(function (s) { crear('a-box', { width: 0.08 * E, height: H - 0.6 * E, depth: 0.08 * E, position: (-hx - 0.08 * E) + ' ' + (0.3 * E + (H - 0.6 * E) / 2) + ' ' + (s * hz), color: '#8A8A8A' }, cont); });   // barras de cierre
+          cajasColision.push({ cx: v.cx * E, cz: v.cz * E, ux: v.ux, uz: v.uz, vx: v.vx, vz: v.vz, hx: hx, hz: hz });
+          if (/[?&]reja=no/.test(location.search)) return;
+          // ---- reja ----
+          var sep = 1.3, ALTO = 1.8, tx = null;
+          var cv = document.createElement('canvas'); cv.width = 32; cv.height = 128; var g = cv.getContext('2d'); g.fillStyle = '#1C1C1C';
+          g.fillRect(14, 0, 4, 128); g.fillRect(0, 0, 32, 7); g.fillRect(0, 121, 32, 7);   // un barrote cada 0,25 m + travesanos arriba y abajo
+          tx = new THREE.CanvasTexture(cv); tx.wrapS = THREE.RepeatWrapping; tx.wrapT = THREE.ClampToEdgeWrapping;
+          function tramo(x0, z0, x1, z1) {   // coordenadas locales del contenedor, en metros reales
+            var len = Math.hypot(x1 - x0, z1 - z0), t = tx.clone(); t.needsUpdate = true; t.repeat.set(len / 0.25, 1);
+            var m = new THREE.Mesh(new THREE.PlaneGeometry(len * E, ALTO * E), new THREE.MeshBasicMaterial({ map: t, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide }));
+            var cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, giro = -Math.atan2(z1 - z0, x1 - x0);
+            var ent = crear('a-entity', { position: (cx * E) + ' ' + (ALTO * E / 2) + ' ' + (cz * E), rotation: '0 ' + (giro * 180 / Math.PI) + ' 0' }, cont);
+            ent.setObject3D('mesh', m);
+            // colision: caja delgada (0,15 m) en coordenadas del mundo
+            var wx = v.cx + cx * v.ux + cz * v.vx, wz = v.cz + cx * v.uz + cz * v.vz, ang = a + Math.atan2(z1 - z0, x1 - x0);
+            cajasColision.push({ cx: wx * E, cz: wz * E, ux: Math.cos(ang), uz: Math.sin(ang), vx: -Math.sin(ang), vz: Math.cos(ang), hx: len / 2 * E, hz: 0.15 * E });
+          }
+          // La reja va DETRAS DE LA VEREDA (Jose, 14-dic): la calzada mide 9 m (4,5 m desde el eje) y la vereda 1,5 m (VEREDA_M), asi que el borde exterior de la vereda esta a
+          // 6,0 m del eje de la calle; la reja se pone a 6,3 m. La esquina (x = 6,93; z = 2,10 en metros locales del contenedor) se calculo con los ejes reales de Chuquicamata y
+          // Antofagasta (script del agente: 6,30 m de ambos ejes). El tramo largo es paralelo a Chuquicamata (mismo rumbo que el contenedor) y el corto es paralelo a Antofagasta
+          // (rumbo 121°; 87° respecto del contenedor, por eso el extremo se corre 0,25 m en x). Si se mueve el contenedor, hay que recalcular estos numeros.
+          var ESQ_X = 6.93, ESQ_Z = 2.10;
+          tramo(-(v.largo / 2 + sep), ESQ_Z, ESQ_X, ESQ_Z);     // largo, del lado de Chuquicamata
+          tramo(ESQ_X, ESQ_Z, ESQ_X - 0.25, ESQ_Z - 4.89);      // corto, del lado de Antofagasta (hacia la esquina)
+        })();
+
         var this_puertaCancha = null;
         // --- MULTICANCHA (punto "cancha de Rancagua") y CARRITO DE COMIDA RAPIDA (punto "Comida Rapida") ---
         (function () {
@@ -4587,6 +4750,7 @@
         (function () {
           // 2-dic (Jose): los arboles que quedan mas alla de la primera linea de arboles no se pueden alcanzar y solo se ven en la niebla; no se dibujan.
           // Se conservan los que estan a <= 45 m reales de la zona recorrible (contorno + corredores a los puntos); ?bosque=todo los deja todos (como antes).
+          if (SG) ARBOLES_BORDE = SG.arboles.slice();   // sin Google: arboles del borde por regla (no detectados en la foto satelital)
           if (params.get('bosque') !== 'todo') {
             var PB = _yoBosque.limiteTerr, XB = _yoBosque.extensiones || [], TOPEB = (usarLimiteNuevo ? 60 : 45) * escala;
             var dSegB = function (px, pz, ax, az, bx, bz) { var sx = bx - ax, sz = bz - az, l2 = sx * sx + sz * sz, tt = l2 ? Math.max(0, Math.min(1, ((px - ax) * sx + (pz - az) * sz) / l2)) : 0; return Math.hypot(px - ax - tt * sx, pz - az - tt * sz); };
@@ -4604,7 +4768,7 @@
           // CORREA DE ARBOLES (idea de Jose, 3-dic): una hilera de arboles pegada al borde nuevo (norte, humedal y este) y vegetacion dentro de las dos bahias rellenadas.
           // Posiciones precalculadas con semilla fija; el filtro siguiente descarta las que caen en el agua o sobre una calle.
           var ARB_NUEVOS = [[233.8, 1.2], [215.5, -0.2], [206.1, 2.4], [186.6, 1.2], [170.7, 1.2], [157.4, 0.4], [149.4, -9.1], [143.5, -20.1], [134.5, -38.0], [121.7, -52.6], [100.0, -67.4], [72.2, -81.3], [58.6, -91.5], [46.2, -95.9], [38.2, -103.5], [27.4, -110.5], [9.6, -124.5], [-3.8, -132.9], [-19.3, -145.5], [-28.4, -150.3], [-45.4, -157.2], [-58.4, -158.6], [-84.8, -153.0], [-96.6, -150.8], [-105.2, -145.7], [-122.7, -139.8], [-130.5, -132.8], [-139.7, -126.8], [-151.0, -121.5], [-169.1, -114.0], [-180.0, -116.5], [-192.5, -116.7], [-213.0, -113.1], [-221.5, -108.1], [-240.8, -100.8], [-248.0, -90.0], [-255.2, -76.3], [-263.9, -63.5], [-110.3, 457.7], [-99.4, 453.0], [-89.5, 449.8], [-73.6, 448.7], [-63.8, 446.3], [-51.4, 445.3], [-42.2, 441.5], [-27.8, 439.8], [-13.5, 435.7], [-0.6, 434.0], [3.3, 435.0], [19.6, 431.1], [34.4, 408.9], [41.2, 402.2], [55.8, 379.9], [58.5, 369.1], [66.2, 359.6], [75.3, 347.9], [88.6, 323.7], [91.8, 314.6], [116.1, 316.7], [263.4, 360.4], [292.4, 366.0], [306.9, 347.8], [315.5, 334.7], [320.3, 326.0], [326.1, 321.3], [338.7, 306.8], [340.8, 298.8], [351.7, 290.0], [359.7, 279.4], [362.6, 272.3], [373.1, 259.1], [375.3, 253.0], [384.8, 246.2], [390.1, 235.7], [400.5, 224.8], [405.0, 217.1], [413.4, 204.7], [420.2, 194.7], [432.5, 181.4], [437.7, 171.9], [444.2, 165.2], [450.9, 157.4], [464.6, 136.7], [474.5, 122.8], [482.1, 118.0], [488.6, 108.9], [488.7, 94.2], [471.4, 84.5], [448.3, 64.2], [435.1, 56.7], [420.8, 54.0], [409.3, 55.2], [397.3, 56.9], [379.9, 60.6], [370.8, 62.8], [358.4, 66.0], [342.5, 66.4], [329.9, 68.6], [323.3, 69.5], [304.8, 74.3], [297.0, 75.3], [280.4, 79.0], [276.9, 73.0], [275.5, 68.5], [267.4, 53.6], [264.2, 46.1], [255.5, 31.1], [250.2, 23.4], [244.8, 11.2], [179.8, 274.4], [177.5, 285.3], [188.6, 258.9], [190.6, 273.8], [184.2, 284.6], [198.6, 240.2], [195.1, 250.4], [195.2, 257.6], [197.0, 272.6], [210.3, 263.8], [220.8, 252.1], [202.7, 106.4], [210.3, 68.6], [210.9, 84.8], [209.4, 95.4], [207.8, 106.6], [211.9, 117.5], [214.8, 134.2], [224.7, 46.5], [225.9, 51.3], [223.5, 67.0], [222.1, 77.7], [225.6, 89.9], [228.8, 105.6], [227.9, 120.2], [223.6, 131.7], [237.3, 21.1], [238.7, 30.3], [237.8, 39.5], [239.5, 52.1], [237.1, 66.6], [239.3, 78.3], [235.6, 93.3], [235.6, 109.3], [246.6, 45.3], [251.0, 52.4], [247.6, 71.1], [248.0, 83.7], [249.1, 90.1], [250.7, 103.4], [262.5, 65.7], [260.8, 79.2], [270.9, 82.4]];
-          if (usarLimiteNuevo) ARBOLES_BORDE = ARBOLES_BORDE.concat(ARB_NUEVOS);
+          if (usarLimiteNuevo && !SG) ARBOLES_BORDE = ARBOLES_BORDE.concat(ARB_NUEVOS);
           ARBOLES_BORDE = ARBOLES_BORDE.filter(function (q) { return !enPoli(q[0] * escala, q[1] * escala, POLI_AGUA) && holguraCalle(q[0] * escala, q[1] * escala) > 2.4 * escala; });   // ni en el agua ni sobre/junto a una calle   // ningun arbol dentro del agua
           var n = ARBOLES_BORDE.length; if (!n) return;
           var geoTronco = new THREE.CylinderGeometry(0.2 * escala, 0.25 * escala, 2.2 * escala, 5, 1, DETALLES >= 1); geoTronco.translate(0, 1.1 * escala, 0);
@@ -4699,11 +4863,25 @@
           function colorRedonda() { return rD() < 0.16 ? ROJOS[Math.floor(rD() * 2)] : PAL_RED[Math.floor(rD() * PAL_RED.length)]; }
           // --- 1) arbol rojo oscuro junto al carrito de comida (foto: junto a los juegos) ---
           var qc = puntoPorNombre('Comida Rapida');
+          // Version sin Google (Jose, 9-dic): el arbol rojo se deja al lado de la basura (el monton mas cercano al carrito) y lo acompana otro arbol. ?arbolrojo=orig lo deja junto al carrito.
+          var ROJO_EN_BASURA = !!SG && params.get('arbolrojo') !== 'orig', qBasura = null;
+          if (qc && ROJO_EN_BASURA) {
+            var mdB = Infinity;
+            (datos.reciclaje || []).forEach(function (r) { if (r.tipo !== 'basural') return; var s = aEscena(r.lon, r.lat), d = Math.hypot(s.x - qc.x, s.y - qc.y); if (d < mdB) { mdB = d; qBasura = { x: s.x, y: s.y }; } });
+            if (qBasura) qc = qBasura;
+          }
           if (qc) {
             var hecho = false;
             for (var rr = 3; rr <= 9 && !hecho; rr += 1) for (var aa = 0; aa < 360 && !hecho; aa += 20) {
               var x = qc.x + Math.cos(aa * Math.PI / 180) * rr * E, z = qc.y + Math.sin(aa * Math.PI / 180) * rr * E;
               if (libreAbierto(x, z, 2.6) && distPOI(x, z) > 2.5 * E && !enHuellaEstricta(x, z)) { agregarArbol('redonda', x, z, 1.15, ROJOS[0], 1, 1); I.rojoCarrito = [+(x / E).toFixed(1), +(z / E).toFixed(1), rr]; hecho = true; }
+            }
+            if (hecho && ROJO_EN_BASURA) {   // el arbol acompanante (verde, de copa redonda): el primer sitio libre a 3-6 m del rojo
+              var rx = I.rojoCarrito[0] * E, rz = I.rojoCarrito[1] * E, hechoB = false;
+              for (var r2 = 3; r2 <= 6 && !hechoB; r2 += 1) for (var a2 = 0; a2 < 360 && !hechoB; a2 += 30) {
+                var x2 = rx + Math.cos(a2 * Math.PI / 180) * r2 * E, z2 = rz + Math.sin(a2 * Math.PI / 180) * r2 * E;
+                if (libreAbierto(x2, z2, 2.6) && distPOI(x2, z2) > 2.5 * E && !enHuellaEstricta(x2, z2)) { agregarArbol('redonda', x2, z2, 1.0, PAL_RED[0], 1, 1); I.acompananteRojo = [+(x2 / E).toFixed(1), +(z2 / E).toFixed(1)]; hechoB = true; }
+              }
             }
           }
           // --- 2) antejardines: casas con reja valida, mezcladas, a >= 10 m entre si ---
@@ -4954,7 +5132,11 @@
             if (cam) {
               var pos = cam.object3D.position;
               var q = proyMini(pos.x, pos.z);
-              var yaw = cam.components['look-controls'] ? cam.components['look-controls'].yawObject.rotation.y : 0;
+              // Rumbo del triangulo. ANTES se leia solo yawObject.rotation.y (lo que gira el dedo o el mouse). En el telefono el giroscopio suma otro giro
+              // (magicWindowDeltaEuler.y en look-controls de A-Frame 1.7.0: la camara gira yawObject + giroscopio), que el triangulo ignoraba: por eso apuntaba
+              // distinto de hacia donde se miraba. AHORA se toma la direccion en que mira la camara en el mundo (incluye ambos giros); en el PC da lo mismo que antes.
+              var yaw = 0;
+              if (cam.object3D) { var dirC = this.dirCamMini || (this.dirCamMini = new THREE.Vector3()); cam.object3D.getWorldDirection(dirC); yaw = Math.atan2(dirC.x, dirC.z); }   // (en un Object3D comun getWorldDirection da +Z, no -Z como en una Camera: por eso sin signo)
               ctxMini.save();
               ctxMini.translate(q.x, q.y); ctxMini.rotate(-yaw);
               ctxMini.fillStyle = '#C8553D';
@@ -5135,7 +5317,7 @@
             ? '<br>Joystick para caminar (» = correr) · arrastra el dedo o gira el teléfono para mirar · toca cassettes, puertas y basura'
             : '<br>W A S D caminar · Shift correr · arrastrar el mouse para mirar · clic en cassettes, puertas y basura' +
               '<br>Otra escala: agregar <b>?escala=1</b> a la direccion') +
-          '<br><small>Edificios: ' + this.nReal + ' reales (© colaboradores de OpenStreetMap) + ' + this.nRelleno + ' casas de relleno inventadas (<b>?relleno=no</b> las oculta)</small>';
+          '<br><small>Edificios: ' + (this.nReal - (this.nPR || 0)) + ' de OpenStreetMap (© colaboradores) + ' + (this.nPR ? this.nPR + ' huellas del Plan Regulador (I. Municipalidad de Valdivia) + ' : '') + this.nRelleno + ' casas de relleno inventadas (<b>?relleno=no</b> las oculta)</small>';
       },
 
       // Colision simple, en tres capas (corre TODOS los cuadros; HUD/minimapa, mas caros, cada 15):
@@ -5329,6 +5511,8 @@
           nearT = (30 + 95 * f) * e; farT = (150 + 325 * f) * e;
           var b = Math.min(1, (this.distFuera || 0) / this.margenLimite);
           nearT *= 1 - 0.85 * b; farT *= 1 - 0.75 * b;
+          // ?nieblak=1.5 aleja la niebla 1,5 veces (colores mas limpios a la distancia, pero se dibujan mas casas: baja los fps); 0.7 la acerca. 1 = como antes.
+          var nk = parseFloat(new URLSearchParams(location.search).get('nieblak')) || 1; nearT *= nk; farT *= nk;
         }
         var k = 1 - Math.exp(-dt / 400);
         fog.near += (nearT - fog.near) * k;
@@ -5385,9 +5569,22 @@
   <!-- top:56px: justo debajo del contador de relatos (que ocupa la esquina superior
        derecha), para no toparse ni con ese contador ni con el boton del documental
        (que esta abajo a la derecha). -->
+  <!-- PORTADA: recorte del mural (titulo «NORTE MAPS» + mapa). Se toca para entrar; despues el visitante queda en la radio, listo para el tutorial. -->
+  <div id="portada" role="button" tabindex="0" aria-label="Tocar el mapa para entrar">
+    <img src="activos/mural/portada-norte-maps.jpg" alt="Mural «Norte Maps»: mapa del barrio dibujado por la Cooperativa de Relatos" draggable="false">
+    <p>Toca el mapa para entrar</p>
+  </div>
+  <script>
+    (function () {
+      var p = document.getElementById('portada'); if (!p) return;
+      if (/[?&]portada=no/.test(location.search)) { p.parentNode.removeChild(p); return; }
+      function entrar() { if (p.classList.contains('saliendo')) return; p.classList.add('saliendo'); setTimeout(function () { if (p.parentNode) p.parentNode.removeChild(p); }, 600); }
+      p.addEventListener('click', entrar); p.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') entrar(); });
+    })();
+  </script>
   <canvas id="minimapa" width="210" height="210"
     style="position:fixed; right:12px; top:56px; z-index:10; border-radius:8px; opacity:0.62;
-           border:1px solid rgba(0,0,0,0.2); background:transparent;"></canvas>
+           border:3px solid #1B9E55; background:transparent;"></canvas>
 
   <!-- Contador de recoleccion: cuantos "cassettes" ya se sacaron del mapa.
        Se actualiza solo (evento norte-maps:recoleccion) cada vez que recolectas uno.
