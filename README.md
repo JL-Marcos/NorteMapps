@@ -128,6 +128,8 @@ NorteMapps es una cartografía narrativa navegable de «La Norte Maps», proyect
 
 Video del recorrido de la versión final (grabado el 16-dic): https://youtu.be/uUZp3ueo7rY (YouTube, no listado)
 
+Este video dura más que el anterior; no registré su duración exacta. El profesor lo aprobó en clases porque la experiencia es más grande que la de la Solemne 2 (conversado, sin respaldo escrito).
+
 Video anterior, de la Solemne 2: https://youtu.be/iBC2ZpKEoyQ (YouTube, no listado). Dura 5 min 42 s, más que los 2 a 4 minutos de la guía. Regrabé para acortarlo, pero la escena tiene varias interacciones (tutorial, relatos, reproductor, subtítulos, mural, pantalla, basura, videoclip) y no alcanzaba a mostrarlas todas en menos tiempo. Prioricé mostrar cada interacción.
 
 Quién probó: ver la tabla siguiente. «Agente (navegador)» = el agente en un navegador que él mismo controla (Edge sin tarjeta gráfica: sirve para comprobar lógica, estados e imágenes, **no** la fluidez), sobre las versiones locales que luego se publicaron; no es una prueba de usuario. «Yo (PC)» y «Yo (Android)» = mis propias pruebas, en el computador de desarrollo y en mi Huawei Y9s; «Funciona» = lo probé y funcionó. Las primeras pruebas (hasta la Solemne 2) son sobre la versión `37d9044`; la segunda ronda, más abajo, sobre las versiones del 29-nov al 2-dic.
