@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Genera activos/barrio-sin-google.js: el barrio SIN datos extraidos de Google.
+"""Genera activos/barrio.js: el barrio (perimetro, casas, pasajes, humedal y arboles del borde).
 
-Uso (desde la raiz del repo):  python -I herramientas/generar_barrio_sin_google.py
+Uso (desde la raiz del repo):  python -I herramientas/generar_barrio.py
 
 Entradas (todas dentro del repo, con su procedencia en el propio archivo):
   activos/norte-maps-datos.js               calles y edificios de OpenStreetMap (ODbL), puntos y poligono de la Cooperativa
@@ -9,9 +9,9 @@ Entradas (todas dentro del repo, con su procedencia en el propio archivo):
   activos/fuentes/pr-huellas-valdivia.json  huellas del Plan Regulador Comunal (pr.dwg, I. Municipalidad de Valdivia)
   activos/fuentes/osm-sedeno.json           calle Sedeño (OpenStreetMap)
   activos/fuentes/osm-calles.json           calles y pasajes con nombre de OpenStreetMap que tocan el perimetro
-Salida: activos/barrio-sin-google.js  (window.NORTE_MAPS_SG)
+Salida: activos/barrio.js  (window.NORTE_MAPS_BARRIO)
 
-Reglas (TODAS invencion del agente; ninguna dimension sale de Google):
+Reglas (invencion del agente; los datos de mapa vienen solo de OpenStreetMap, el plan regulador y la Cooperativa):
   A. Pasajes y calles: se agregan los de OpenStreetMap que el archivo de datos no traia (solo los tramos que no estan ya cubiertos).
   B. Normalizacion de las huellas del plan regulador: el plano municipal no calza con OpenStreetMap (hasta ~15 m). Cada huella se corre en
      bloque, sin girarla, para que su frente quede a 1,8-2,1 m del borde de la calzada: si pisaba la calle se aparta; si quedaba entre
@@ -33,7 +33,7 @@ Semilla fija: la misma entrada da siempre la misma salida.
 #   6. Franja de la avenida Pedro Aguirre Cerda SIN relleno (decision de Jose: ahi hay area verde y desnivel)
 #   7. Relleno: hileras de lotes a lado y lado de cada calle + campamento                                      (regla C)
 #   8. Arboles del borde, vegetacion de la avenida y del humedal, y basura acercada a la calle
-#   9. Escribir activos/barrio-sin-google.js (el juego lo lee en index.html como window.NORTE_MAPS_SG)
+#   9. Escribir activos/barrio.js (el juego lo lee en index.html como window.NORTE_MAPS_BARRIO)
 # CONVENCIONES
 #   - Dentro del script las coordenadas son (x este, y NORTE) en METROS REALES desde el gimnasio. Al guardar se pasan a la convencion del juego
 #     (x este, z SUR) invirtiendo el signo de y: por eso aparece -q[1] al escribir la salida.
@@ -45,7 +45,7 @@ import json, math, random, os, sys
 R_TIERRA = 6371008.8
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEMILLA = 20261209
-VEREDA = 1.8          # m entre el borde de la calzada y el frente de las casas de relleno (en la version con Google era 1,8 m fijo)
+VEREDA = 1.8          # m entre el borde de la calzada y el frente de las casas de relleno
 
 def leer_json(ruta): return json.load(open(os.path.join(RAIZ, ruta), encoding="utf-8"))
 
@@ -322,7 +322,7 @@ def main():
         gx += 9.0
     arboles += veg
 
-    # ---- basura y puntos de reciclaje lejos de la calzada: se acercan a la calle mas cercana (regla del agente, como en la version con Google) ----
+    # ---- basura y puntos de reciclaje lejos de la calzada: se acercan a la calle mas cercana (regla del agente) ----
 # Basura/puntos de reciclaje: los que quedan a mas de 10 m de la calzada se acercan a 3 m de la calle mas cercana (en la misma direccion), como en la version anterior. Los de Mamiña y el basurero del CECOF ya los corre index.html y se saltan aqui.
     basura = []
     cecof = [a_m(p["lon"], p["lat"]) for p in datos["puntos"] if p["nombre"] == "cecof"][0]
@@ -342,7 +342,7 @@ def main():
     pr_game = [[[round(q[0], 2), round(-q[1], 2)] for q in pl] for pl in pr_polis]
     pas_game = [{"nombre": p["nombre"], "ancho": p["ancho"], "pts": [[round(q[0], 1), round(-q[1], 1)] for q in p["pts_m"]]} for p in pasajes]
     sal = {
-        "version": "sin-google-2", "generado_con": "herramientas/generar_barrio_sin_google.py", "semilla": SEMILLA,
+        "version": "barrio-1", "generado_con": "herramientas/generar_barrio.py", "semilla": SEMILLA,
         "perimetro": [[round(p[0], 2), round(-p[1], 2)] for p in P],      # [x este, z sur] (el juego usa z hacia el sur)
         "sedeno": leer_json("activos/fuentes/osm-sedeno.json")["pts_lonlat"],
         "pasajes": pas_game,
@@ -354,16 +354,16 @@ def main():
             "perimetro": "Poligono de la Cooperativa (activos/norte-maps-datos.js) al norte y oeste; Av. Pedro Aguirre Cerda y Sedeño de OpenStreetMap (ODbL); recta provisional NE sin fuente (decision de Jose, ajustable)",
             "pasajes": "OpenStreetMap (ODbL), vias con nombre que no estaban en el archivo de datos (consulta Overpass 2026-12-09)",
             "huellas_reales": "Plan Regulador Comunal de Valdivia (pr.dwg), I. Municipalidad de Valdivia, licencia de reutilizacion SIN CONFIRMAR; corridas en bloque para quedar a 1,8-2,1 m de la calzada (regla del agente); mas edificios de OpenStreetMap (ODbL)",
-            "relleno": "Inventado por regla con semilla fija (este script). Sin datos de Google",
+            "relleno": "Inventado por regla con semilla fija (este script)",
             "humedal": "Elipse estilizada inventada por el agente; solo el punto 'humedal' (extremo norte) viene de la Cooperativa. Extension aproximada, NO medida",
-            "arboles_borde": "Hileras por regla fuera del perimetro. Sin deteccion en fotos",
-            "pendiente": "Medidas del gimnasio, CECOF, almacen y multicancha (en index.html) provienen de la version con datos de Google y siguen igual hasta medirlas de nuevo"},
+            "arboles_borde": "Hileras por regla fuera del perimetro",
+            "pendiente": "Medidas del gimnasio, CECOF, almacen y multicancha (en index.html): estimaciones sin medicion en terreno (gimnasio y CECOF sobre una captura satelital; almacen y multicancha del agente); pendientes de rectificar"},
     }
-# Salida: un .js con un objeto (window.NORTE_MAPS_SG). `procedencia` queda DENTRO del archivo para que cualquiera vea de donde sale cada cosa. No se edita a mano: se vuelve a correr este script.
-    ruta = os.path.join(RAIZ, "activos/barrio-sin-google.js")
+# Salida: un .js con un objeto (window.NORTE_MAPS_BARRIO). `procedencia` queda DENTRO del archivo para que cualquiera vea de donde sale cada cosa. No se edita a mano: se vuelve a correr este script.
+    ruta = os.path.join(RAIZ, "activos/barrio.js")
     with open(ruta, "w", encoding="utf-8") as f:
-        f.write("// GENERADO por herramientas/generar_barrio_sin_google.py (semilla %d). No editar a mano.\n" % SEMILLA)
-        f.write("window.NORTE_MAPS_SG = " + json.dumps(sal, ensure_ascii=False, separators=(",", ":")) + ";\n")
+        f.write("// GENERADO por herramientas/generar_barrio.py (semilla %d). No editar a mano.\n" % SEMILLA)
+        f.write("window.NORTE_MAPS_BARRIO = " + json.dumps(sal, ensure_ascii=False, separators=(",", ":")) + ";\n")
     print(json.dumps(sal["stats"], ensure_ascii=False))
     print("area perimetro m2: %.0f" % area(P), "| cobertura huellas+relleno: %.1f %%" % (100 * (sum(area(q) for q in osm_polis + pr_polis) + sum(area([(a, -b) for a, b in r["p"]]) for r in relleno)) / area(P)))
     print("pasajes OSM agregados:", sorted(set(p["nombre"] for p in pasajes)))
