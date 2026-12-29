@@ -18,7 +18,7 @@
               ?cosas=no (sin objetos nuevos) · ?arboles=orig (los de antes) · ?sombras=no · ?humo=no · ?barro=no · ?luces=no · ?calidad=baja (sin sombras de contacto, menos resolucion) */
 (function () {
   var q = new URLSearchParams(location.search);
-  if (q.get('estilo') === 'orig') return;
+  if (window.NM_VISTA ? window.NM_VISTA.actual === 'liviana' : q.get('estilo') === 'orig') return;   // la vista la elige activos/vista.js
   var BAJA = q.get('calidad') === 'baja';
   var QUIETO = q.get('quieto') === '1' || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   var TEMBLOR = q.has('temblor') ? Math.max(0, Math.min(6, parseFloat(q.get('temblor')) || 0)) : 1;   // cuanto se mueve la linea del dibujo
