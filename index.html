@@ -265,21 +265,34 @@
       fetch('activos/ambiente-avenida.mp3').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
         .then(function (b) { return new Promise(function (ok, no) { c.decodeAudioData(b, ok, no); }); })
         .then(function (buf) {
-          var e = window.ESCALA_SON || 0.2, src = c.createBufferSource(), g = c.createGain(), pn = c.createPanner();
-          src.buffer = buf; src.loop = true; g.gain.value = 0;
+          var e = window.ESCALA_SON || 0.2, g = c.createGain(), pn = c.createPanner(); g.gain.value = 0;
           pn.panningModel = 'equalpower'; pn.distanceModel = 'inverse'; pn.refDistance = AMB_REF_M * e; pn.rolloffFactor = AMB_ROLLOFF;
           if (pn.positionX) { pn.positionX.value = AMB_POS_M.x * e; pn.positionY.value = 1.6 * e; pn.positionZ.value = AMB_POS_M.z * e; } else pn.setPosition(AMB_POS_M.x * e, 1.6 * e, AMB_POS_M.z * e);
-          src.connect(g); g.connect(pn); pn.connect(c.destination); src.start();
-          amb.gain = g; amb.panner = pn; amb.estado = 'sonando';
+          g.connect(pn); pn.connect(c.destination);
+          amb.buf = buf; amb.gain = g; amb.panner = pn; amb.prox = c.currentTime; amb.vueltas = 0; amb.estado = 'sonando';
+          if (/[?&]ambloop=orig/.test(location.search)) { var src = c.createBufferSource(); src.buffer = buf; src.loop = true; src.connect(g); src.start(); amb.prox = Infinity; }   // el metodo anterior, para comparar
         })
         .catch(function (err) { amb.estado = 'error'; console.warn('Ambiente de avenida no disponible:', err); });
     }
     ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
       window.addEventListener(ev, function uno() { ['pointerdown', 'keydown', 'touchstart'].forEach(function (e2) { window.removeEventListener(e2, uno, true); }); iniciarAmbiente(); cargarMuestras(); }, true);
     });
+    // REPETICION DEL AMBIENTE (29-dic, aviso de Jose: al terminar el audio, en vez de repetirse se volvia un pitido). Antes el archivo se repetia con src.loop y la union
+    // caia sobre un motor grabado (zumbido de ~260 Hz). Ahora cada vuelta es una reproduccion nueva del tramo tranquilo (AMB_INI a AMB_FIN) que entra
+    // mientras la anterior se apaga (AMB_CRUCE segundos). ?ambloop=orig vuelve al metodo anterior.
+    var AMB_INI = 4.5, AMB_FIN = 60.5, AMB_CRUCE = 5, curvaEntra = null, curvaSale = null;
+    function vueltaAmbiente() {
+      var c = ctxBarrio; if (c.currentTime < amb.prox - 1) return;
+      if (!curvaEntra) { curvaEntra = new Float32Array(64); curvaSale = new Float32Array(64); for (var i = 0; i < 64; i++) { curvaEntra[i] = Math.sin(i / 63 * Math.PI / 2); curvaSale[63 - i] = curvaEntra[i]; } }
+      var t = Math.max(amb.prox, c.currentTime + 0.05), fin = Math.min(AMB_FIN, amb.buf.duration), dur = fin - AMB_INI, src = c.createBufferSource(), v = c.createGain();
+      src.buffer = amb.buf; v.gain.setValueAtTime(0, c.currentTime); v.gain.setValueCurveAtTime(curvaEntra, t, AMB_CRUCE); v.gain.setValueCurveAtTime(curvaSale, t + dur - AMB_CRUCE, AMB_CRUCE);
+      src.connect(v); v.connect(amb.gain); src.onended = function () { src.disconnect(); v.disconnect(); };
+      src.start(t, AMB_INI, dur); amb.prox = t + dur - AMB_CRUCE; amb.vueltas++;
+    }
     // En cada cuadro: el oyente sigue a la camara y el volumen baja a 0 dentro de las salas (x > 200).
     function actualizarAmbiente(camX) {
       if (amb.estado !== 'sonando' || !ctxBarrio) return;
+      vueltaAmbiente();
       ponerOyente(ctxBarrio);
       var objetivo = camX > 200 ? 0 : AMB_VOL;
       if (objetivo !== amb.objetivo) { amb.objetivo = objetivo; amb.gain.gain.setTargetAtTime(objetivo, ctxBarrio.currentTime, 0.35); }
@@ -393,10 +406,10 @@
       var cam = document.querySelector('[camera]'), p = cam && cam.object3D ? cam.object3D.position : null;
       var dentro = !!(p && p.x > 200), enGim = dentro && p.z > 30;
       var n = contarLlevando(), rec = contarRecolectados(), txt = '';
-      if (tutEstado() !== 'listo') txt = dentro ? '' : 'Vuelve al CECOF: haz el tutorial con el cassette de la mesa';
-      else if (n > 0) txt = (dentro && !enGim) ? 'Deja los cassettes que llevas en la repisa' : '🎧 Llevas ' + n + ' cassette' + (n > 1 ? 's' : '') + ': llévalos a la repisa, dentro del CECOF';
+      if (tutEstado() !== 'listo') txt = dentro ? '' : 'Vuelve al CECOSF: haz el tutorial con el cassette de la mesa';
+      else if (n > 0) txt = (dentro && !enGim) ? 'Deja los cassettes que llevas en la repisa' : '🎧 Llevas ' + n + ' cassette' + (n > 1 ? 's' : '') + ': llévalos a la repisa, dentro del CECOSF';
       else if (rec >= TOTAL_FRAGMENTOS) txt = enGim ? 'Toca la pantalla: ya puedes ver la película' : 'Tienes los ' + TOTAL_FRAGMENTOS + ' relatos: ve al gimnasio y toca la pantalla';
-      else txt = 'Busca cassettes por el barrio y llévalos a la repisa (CECOF)';
+      else txt = 'Busca cassettes por el barrio y llévalos a la repisa (CECOSF)';
       el.textContent = txt; el.style.display = txt ? 'block' : 'none';
     }
     ['norte-maps:recoleccion', 'norte-maps:llevando-cambio', 'norte-maps:tutorial', 'load'].forEach(function (ev) { window.addEventListener(ev, actualizarObjetivo); });
@@ -1167,7 +1180,7 @@
         // ?pasajes=no los quita (y a sus letreros).
         // (7-dic, correccion de Jose) Nombres que se muestran: en los datos de OpenStreetMap la calle figura como «Mamina» (sin tilde ni enie) y el nombre correcto es «Mamiña». No se edita el archivo de datos
         // (es la fuente real): se corrige al mostrar (placas de los cruces y nombre pintado en la calle). Si aparece otro nombre mal escrito, se agrega aqui.
-        var NM_NOMBRES_FIX = { 'mamina': 'Mamiña' };
+        var NM_NOMBRES_FIX = { 'mamina': 'Mamiña', 'cecof': 'CECOSF' };   // CECOSF: nombre formal, Centro Comunitario de Salud Familiar (Jose, 29-dic). En los relatos y en lo que dicen los vecinos queda «CECOF», como lo nombran en el barrio
         window.nmNombre = function (n) { var f = NM_NOMBRES_FIX[String(n).toLowerCase()]; return f || n; };
         var PASAJES_ON = !/[?&]pasajes=no/.test(location.search), COLOR_PASAJE = '#8B8576';
         var PASAJES = PASAJES_ON ? [
@@ -1815,7 +1828,7 @@
             if (okV) validas.push({ k: f.k, off: offV / escala, t: tipoV, x1: x1, z1: z1, x2: x2, z2: z2, L: Lv, ux: (x2 - x1) / Lv, uz: (z2 - z1) / Lv });
           }, this);
           var gP = [[], [], [], []], gU = [[], [], [], []], gI = [[], [], [], []];
-          this.vallasInfo.lista = validas.map(function (v) { return { k: v.k, t: v.t, off: v.off, alto: ALTO_VALLA[v.t] }; });
+          this.vallasInfo.lista = validas.map(function (v) { return { k: v.k, t: v.t, off: v.off, alto: ALTO_VALLA[v.t], x1: v.x1, z1: v.z1, ux: v.ux, uz: v.uz, L: v.L }; });   // x1..L: los usa activos/estilo-a-mano.js para poner cosas en los patios
           validas.forEach(function (v) {
             var h = ALTO_VALLA[v.t] * escala, b = gP[v.t].length / 3, tiles = v.L / (2 * escala);
             gP[v.t].push(v.x1, 0, v.z1, v.x2, 0, v.z2, v.x2, h, v.z2, v.x1, h, v.z1);
@@ -1871,7 +1884,7 @@
             this.ventanasInfo.ocultoMedio[v.t] += oculto;
           }
           if (oculto >= 0.5) { this.ventanasInfo.quitadas++; this.ventanasInfo.quitadasPorTipo[v.t]++; return; }
-          cuadroPared.apply(null, w.a); this.ventanasInfo.dibujadas++;
+          cuadroPared.apply(null, w.a); this.ventanasInfo.dibujadas++; (this.ventanasInfo.lista = this.ventanasInfo.lista || []).push(w);   // lista: la usa activos/estilo-a-mano.js para encenderlas
         }, this);
         // --- CHIMENEAS Y PARABOLICAS (detalles de techo/muro de las fotos de referencia): 2 InstancedMesh ---
         if (chimeneas.length) {
@@ -2314,7 +2327,7 @@
             var caja = crear('a-box', { width: 0.1 * escala, height: 0.16 * escala, depth: 0.03 * escala, color: '#6B6B66' }, ranura);
             if (RADIOGUIA) caja.setAttribute('material', 'shader', 'flat');   // brillo propio: sin foco sobre la repisa, el color no depende de la luz
             crear('a-entity', {
-              text: 'value: ' + p.nombre + '; align: center; color: #F2E6CF; width: ' + (1.0 * escala),
+              text: 'value: ' + window.nmNombre(p.nombre) + '; align: center; color: #F2E6CF; width: ' + (1.0 * escala),
               position: '0 ' + (-0.13 * escala) + ' ' + (0.02 * escala)
             }, ranura);
             function refrescarRanura() {
@@ -2740,8 +2753,9 @@
           // cartel con el nombre (siempre mirando al visitante, sin instrucciones -- el
           // hover/pulso ya comunica que se puede interactuar). Sigue al cassette si este
           // se desplazo (gimnasio/CECOF, ver offCartel mas arriba).
-          crear('a-entity', {
-            text: 'value: ' + p.nombre + '; align: center; anchor: center; color: #222222; width: ' + (8 * escala),
+          // (Jose, 29-dic) Solo llevan nombre los puntos con cassette; El Narigon, arboles (pampa) y humedal ya no. ?rotulos=todos los devuelve.
+          if (p.fragmento || /[?&]rotulos=todos/.test(location.search)) crear('a-entity', {
+            text: 'value: ' + window.nmNombre(p.nombre) + '; align: center; anchor: center; color: #222222; width: ' + (8 * escala),
             position: offCartel.x + ' ' + altoCartel + ' ' + offCartel.z,
             'mirar-camara': ''
           }, marca);
@@ -5503,5 +5517,6 @@
     <a-entity id="luz-ambiente" light="type: ambient; intensity: 0.9"></a-entity>
     <a-entity id="luz-sol" light="type: directional; intensity: 0.6" position="-1 2 1"></a-entity>
   </a-scene>
+  <script src="activos/estilo-a-mano.js"></script>   <!-- barrio dibujado a mano (rama estilo-norte-flow); ?estilo=orig lo apaga -->
 </body>
 </html>
