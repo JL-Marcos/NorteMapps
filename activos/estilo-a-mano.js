@@ -15,7 +15,7 @@
      3) DIBUJO: una pasada final que redibuja cada cuadro (lineas, lapiz y color)
 
    Direccion: ?estilo=orig (como antes) · ?voces=0..9 (fija cuanto color hay) · ?quieto=1 (la linea no tiembla) · ?temblor=0..6 (1 por defecto)
-              ?cosas=no (sin objetos nuevos) · ?arboles=orig (los de antes) · ?sombras=no · ?humo=no · ?barro=no · ?luces=no · ?calidad=baja (sin sombras de contacto, menos resolucion) */
+              ?cosas=no (sin objetos nuevos) · ?arboles=orig (los de antes) · ?sombras=no · ?humo=no · ?barro=no · ?luces=no · ?res=0.5..1 (fija la resolucion; sin esto se ajusta sola) · ?calidad=baja (sin sombras de contacto, menos resolucion) */
 (function () {
   var q = new URLSearchParams(location.search);
   if (window.NM_VISTA ? window.NM_VISTA.actual === 'liviana' : q.get('estilo') === 'orig') return;   // la vista la elige activos/vista.js
@@ -26,6 +26,13 @@
   // Radio de color (m) segun relatos entregados: con 1 (la radio) apenas sale del CECOF; con 9 cubre todo.
   var RADIOS = [0, 34, 62, 95, 135, 185, 250, 335, 450, 900];
 
+  /* RUIDO PRECALCULADO: antes cada pixel calculaba el ruido con formulas (decenas de veces por cuadro) y en una grafica integrada el juego bajaba a ~13 fps.
+     Ahora se calcula una sola vez, se guarda en una textura y se lee. Los valores son los mismos, asi que charcos, barro y manchas quedan en su lugar. */
+  var uRuido = { value: (function () {
+    var N = 1024, d = new Uint8Array(N * N), f = function (x) { return x - Math.floor(x); };
+    for (var j = 0; j < N; j++) for (var i = 0; i < N; i++) { var x = f((i < 512 ? i : i - N) * 0.1031), y = f((j < 512 ? j : j - N) * 0.1030), k = x * (y + 33.33) + y * (x + 33.33); x += k; y += k; d[j * N + i] = Math.round(f((x + y) * x) * 255); }
+    var t = new THREE.DataTexture(d, N, N, THREE.RedFormat, THREE.UnsignedByteType); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; return t;
+  })() };
   function azar(s) { return function () { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
   function voces() {
     var v = parseFloat(q.get('voces')); if (!isNaN(v)) return Math.max(0, Math.min(9, v));
@@ -374,13 +381,13 @@
     var COMUN = [
       'uniform sampler2D tMez; uniform float sE; varying vec3 sW;',
       'float sh(vec2 p){ p = fract(p*vec2(.1031,.1030)); p += dot(p, p.yx+33.33); return fract((p.x+p.y)*p.x); }',
-      'float sv(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(sh(i),sh(i+vec2(1,0)),f.x), mix(sh(i+vec2(0,1)),sh(i+vec2(1,1)),f.x), f.y); }',
+      'uniform sampler2D tRu; float sv(vec2 p){ vec2 i = floor(p), f = fract(p); return texture2D(tRu, (i + f*f*(3.-2.*f) + .5)/1024.).r; }',
       'float sf(vec2 p){ return sv(p)*.5 + sv(p*2.03+7.1)*.3 + sv(p*4.1+3.7)*.2; }',
       'vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }',
       // ripio: piedras sueltas de ~12 cm, cada una con su gris; x = altura, y = tono
       'vec2 piedras(vec2 p){ vec2 i = floor(p), f = fract(p); float m = 9., id = 0.; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(x,y), o = vec2(sh(i+g), sh(i+g+17.)), r = g + o - f; float a = sh(i+g+5.)*3.14, tam = .55 + sh(i+g+9.)*.75; r = mat2(cos(a),sin(a),-sin(a),cos(a))*r; float d = max(abs(r.x), max(abs(r.y)*1.35, abs(r.x+r.y)*.78))/tam; if (d < m) { m = d; id = sh(i+g+41.); } } return vec2(smoothstep(.60,.30,m), id); }',
       'vec3 mezcla(vec2 m, float pasto, float barro, float ripio, float det){',
-      '  float n = sf(m*.8), fino = mix(.5, sv(m*9.), det), hoja = mix(.5, sv(vec2(m.x*13. + m.y*3., m.y*4.5)), det); vec2 pi = mix(vec2(.5), piedras(m*10. + (sv(m*3.)-.5)*.8), det);',
+      '  float n = sf(m*.8), fino = mix(.5, sv(m*9.), det), hoja = mix(.5, sv(vec2(m.x*13. + m.y*3., m.y*4.5)), det); vec2 pi = vec2(.5); if (det > .01 && ripio > .02) pi = mix(pi, piedras(m*10. + (sv(m*3.)-.5)*.8), det);',
       '  vec3 cP = mix(vec3(.33,.45,.20), vec3(.60,.63,.31), sf(m*.23+3.)*.75 + (hoja-.5)*.55); cP = mix(cP, vec3(.66,.61,.38), smoothstep(.60,.78, sf(m*.11+21.))*.6);',
       '  vec3 cB = mix(vec3(.40,.33,.27), vec3(.66,.57,.46), clamp(n*1.5-.25 + (fino-.5)*.4, 0., 1.)); cB *= 1. - .18*smoothstep(.55,.72, sv(m*2.6+8.));',
       '  vec3 cR = mix(vec3(.45,.41,.36), mix(vec3(.50,.47,.43), vec3(.69,.66,.61), pi.y), pi.x) * (.88 + .24*n);',
@@ -392,15 +399,15 @@
     // Cada capa del suelo usa la mezcla a su manera.
     var CAPAS = {
       territorio: 'float ba = smoothstep(4.6,1.2, d + (g1-.5)*7. + (g2-.5)*2.6)*.95 + hum*.35*g1; float ri = casa*(.35 + pat*1.15) - .12; diffuseColor.rgb = mezcla(m, .62 - ba*.35 - casa*.12, ba, ri, det); }',
-      'veredas': 'float su = smoothstep(.95,1.55, d + (g2-.5)*1.5) + smoothstep(.60,.74,g1)*.8; vec3 v = diffuseColor.rgb*(.80 + .30*sf(m*1.7)); v *= 1. - .22*smoothstep(.45,.2, sf(m*.6+5.)); diffuseColor.rgb = mix(v, mezcla(m, .50 + (g1-.5)*.6, .52, .18 + (pat-.5)*.5, det), clamp(su,0.,1.)*.92); }',
+      'veredas': 'float su = smoothstep(.95,1.55, d + (g2-.5)*1.5) + smoothstep(.60,.74,g1)*.8; vec3 v = diffuseColor.rgb*(.80 + .30*sf(m*1.7)); v *= 1. - .22*smoothstep(.45,.2, sf(m*.6+5.)); diffuseColor.rgb = v; if (su > .01) diffuseColor.rgb = mix(v, mezcla(m, .50 + (g1-.5)*.6, .52, .18 + (pat-.5)*.5, det), clamp(su,0.,1.)*.92); }',
       'pasajes': 'float hu = smoothstep(.55,.12, abs(d + 1.25 + (g2-.5)*.5)), ce = smoothstep(-1.7,-2.3,d); vec3 v = mezcla(m, .12 + ce*.42 + smoothstep(-.5,.2,d)*.35 + (g1-.5)*.5, .36 + hu*.45 + (g2-.5)*.4, .50 + (pat-.5)*.7 - hu*.30, det); diffuseColor.rgb = v*(1. - hu*.14); }',
-      calles: 'float su = smoothstep(-1.35,-.05, d + (g2-.5)*1.7 + (g1-.5)*.9); vec3 v = diffuseColor.rgb*(.98 + .30*sf(m*.45)) * (1. - .14*smoothstep(.55,.75, sf(m*.9+31.))); diffuseColor.rgb = mix(v, mezcla(m, .10 + smoothstep(-.5,.1,d)*.45*g1, .62, .22 + (pat-.5)*.8, det), su*.72); }',
+      calles: 'float su = smoothstep(-1.35,-.05, d + (g2-.5)*1.7 + (g1-.5)*.9); vec3 v = diffuseColor.rgb*(.98 + .30*sf(m*.45)) * (1. - .14*smoothstep(.55,.75, sf(m*.9+31.))); diffuseColor.rgb = v; if (su > .01) diffuseColor.rgb = mix(v, mezcla(m, .10 + smoothstep(-.5,.1,d)*.45*g1, .62, .22 + (pat-.5)*.8, det), su*.72); }',
       suelo: 'diffuseColor.rgb = mezcla(m, .62, hum*.4*g1 + (g1-.62)*.9, 0., det); }'
     };
     [['territorio', 'territorio'], ['territorio-ext', 'territorio'], ['veredas', 'veredas'], ['veredas-pasajes', 'veredas'], ['pasajes', 'pasajes'], ['calles', 'calles'], ['suelo', 'suelo']].forEach(function (par) {
       var o = el.getObject3D(par[0]); if (!o) return; var m = o.material;
       m.onBeforeCompile = function (sh) {
-        sh.uniforms.tMez = { value: tex }; sh.uniforms.sE = { value: E };
+        sh.uniforms.tRu = uRuido; sh.uniforms.tMez = { value: tex }; sh.uniforms.sE = { value: E };
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 sW;').replace('#include <project_vertex>', '#include <project_vertex>\n sW = (modelMatrix*vec4(transformed,1.)).xyz;');
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + COMUN).replace('#include <map_fragment>', '#include <map_fragment>\n' + LEER + CAPAS[par[1]]);
       };
@@ -494,7 +501,7 @@
     var g = new T.InstancedBufferGeometry(), pl = new T.PlaneGeometry(2, 2); g.index = pl.index; g.setAttribute('position', pl.attributes.position); g.setAttribute('base', new T.InstancedBufferAttribute(base, 3)); g.setAttribute('dat', new T.InstancedBufferAttribute(dat, 4)); g.instanceCount = n;
     var m = new T.ShaderMaterial({
       transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
-      uniforms: { tDep: U.tDep, res: U.res, nf: U.nf, nie: U.nie, foco: U.foco, pulso: U.pulso, radio: U.radio, avance: U.avance, tarde: U.tarde, hierve: U.hierve, e: U.e, t: uT },
+      uniforms: { tRu: uRuido, tDep: U.tDep, res: U.res, nf: U.nf, nie: U.nie, foco: U.foco, pulso: U.pulso, radio: U.radio, avance: U.avance, tarde: U.tarde, hierve: U.hierve, e: U.e, t: uT },
       vertexShader: [
         'attribute vec3 base; attribute vec4 dat; uniform float t, e, radio, avance; uniform vec2 foco, nie; uniform vec4 pulso; varying vec2 q; varying float a, zona, prof, sem, vida;',
         'void main(){ float p = fract(t/dat.w + dat.x); vida = p; sem = dat.y; q = position.xy;',
@@ -508,7 +515,7 @@
       fragmentShader: [
         'uniform sampler2D tDep; uniform vec2 res, nf; uniform float t, e, tarde, hierve; varying vec2 q; varying float a, zona, prof, sem, vida;',
         'float h2(vec2 p){ p = fract(p*vec2(.1031,.1030)); p += dot(p, p.yx+33.33); return fract((p.x+p.y)*p.x); }',
-        'float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x), mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x), f.y); }',
+        'uniform sampler2D tRu; float vn(vec2 p){ vec2 i = floor(p), f = fract(p); return texture2D(tRu, (i + f*f*(3.-2.*f) + .5)/1024.).r; }',
         'void main(){ float d = length(q); if (d > 1.) discard; float n = vn(q*1.7 + sem*37.)*.62 + vn(q*3.9 + sem*71. - t*.12)*.38;',
         '  float D = texture2D(tDep, gl_FragCoord.xy/res).x, z = D < .999999 ? nf.x*nf.y/(nf.y - D*(nf.y-nf.x)) : 1e5; float tapa = smoothstep(0., .5*e, z - prof); if (tapa <= 0.) discard;',
         '  float cuerpo = smoothstep(1.,.15, d + (n-.5)*1.1);',
@@ -525,7 +532,7 @@
   function dibujo(sc, comp) {
     var T = THREE, R = sc.renderer, E = comp.escala, orig = R.render, rt = null, tam = new T.Vector2();
     var U = {
-      tCol: { value: null }, tDep: { value: null }, res: { value: new T.Vector2() }, nf: { value: new T.Vector2() }, cam: { value: new T.Vector3() },
+      tRu: uRuido, tCol: { value: null }, tDep: { value: null }, res: { value: new T.Vector2() }, nf: { value: new T.Vector2() }, cam: { value: new T.Vector3() },
       r0: { value: new T.Vector3() }, rx: { value: new T.Vector3() }, ry: { value: new T.Vector3() }, ang: { value: 0.001 }, e: { value: E },
       nie: { value: new T.Vector2() }, hierve: { value: 0 }, temblor: { value: TEMBLOR }, dentro: { value: 0 }, radio: { value: 0 }, avance: { value: 0 }, foco: { value: new T.Vector2(CECOF[0], CECOF[1]) }, uv0: uT, tarde: uTarde, luzP: { value: new T.Vector3().fromArray(LUZ_CECOSF) }, luzU: { value: new T.Vector2().fromArray(DIR_CECOSF) }, luzI: { value: 0 }, vp: { value: new T.Matrix4() }, hor: { value: new T.Color('#CFE3F2') }, pulso: { value: new T.Vector4(0, 0, 0, 0) }
     };
@@ -535,7 +542,7 @@
       fragmentShader: [
         'varying vec2 u; uniform sampler2D tCol, tDep; uniform vec2 res, nf, nie, foco; uniform vec3 cam, r0, rx, ry; uniform vec4 pulso; uniform float ang, e, uv0, temblor, hierve, dentro, radio, avance;',
         'float h2(vec2 p){ p = fract(p*vec2(.1031,.1030)); p += dot(p, p.yx+33.33); return fract((p.x+p.y)*p.x); }',
-        'float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x), mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x), f.y); }',
+        'uniform sampler2D tRu; float vn(vec2 p){ vec2 i = floor(p), f = fract(p); return texture2D(tRu, (i + f*f*(3.-2.*f) + .5)/1024.).r; }',
         'float fbm(vec2 p){ return vn(p)*.5 + vn(p*2.03+7.1)*.3 + vn(p*4.1+3.7)*.2; }',
         'vec3 rayo(vec2 a){ return r0 + rx*(a.x*2.-1.) + ry*(a.y*2.-1.); }',
         // 1/profundidad: es lineal en la pantalla para cualquier plano, asi que su segunda derivada solo aparece en aristas y siluetas.
@@ -560,15 +567,15 @@
         '  float pap = vn(gl_FragCoord.xy*.55/gro)*.5 + vn(gl_FragCoord.xy*.17/gro)*.5; vec3 papel = vec3(.968,.955,.925) - (pap-.5)*.045;',
         '  float lum = dot(c, vec3(.3,.59,.11)); vec3 tinta = vec3(.13,.20,.62), grafito = vec3(.27,.28,.33);',
         '  float niebla = cielo ? 1. : smoothstep(nie.x, nie.y, dist);',
-        '  vec3 dib, pin; float zona;',
+        '  vec3 dib = papel, pin = c; float zona, fijo = max(max(dentro, marca), vivo*.86*(1.-niebla));',
         '  if (cielo) {',
         '    vec2 cp = dir.xz/(max(dir.y,0.)+.45)*30.; cp = vec2(cp.x+cp.y, cp.y-cp.x)*.7; float mancha = smoothstep(.42,.70, fbm(cp*.075)); float t = raya(cp*vec2(.55,1.9), .22 + .42*mancha) * (.25+.75*mancha);',
         '    dib = mix(papel, mix(papel, vec3(.62,.74,.90), .75), t*.9*smoothstep(.0,.30,dir.y)); dib = mix(dib, tinta*.8, smoothstep(.62,.38,lum)*.8);',
         '    pin = mix(c, c*c, .12) + (pap-.5)*.05 - (raya(cp*vec2(.5,1.7),.5)-.5)*.02;',
         '    zona = clamp(avance*1.15, 0., 1.); zona = smoothstep(0.,1., zona*1.6 - (1.-dir.y)*.3 - (fbm(cp*.35)-.5)*.6);',
         '  } else {',
-        '    vec2 p = 1./res; vec3 pd = cam + rayo(u+vec2(p.x,0.))/max(iz(u+vec2(p.x,0.)),1e-4) - pos, pi = pos - cam - rayo(u-vec2(p.x,0.))/max(iz(u-vec2(p.x,0.)),1e-4);',
-        '    vec3 pa = cam + rayo(u+vec2(0.,p.y))/max(iz(u+vec2(0.,p.y)),1e-4) - pos, pb = pos - cam - rayo(u-vec2(0.,p.y))/max(iz(u-vec2(0.,p.y)),1e-4);',
+        '    vec2 p = 1./res; vec3 pd = cam + (ra + rx*2.*p.x)/max(iz(u+vec2(p.x,0.)),1e-4) - pos, pi = pos - cam - (ra - rx*2.*p.x)/max(iz(u-vec2(p.x,0.)),1e-4);',
+        '    vec3 pa = cam + (ra + ry*2.*p.y)/max(iz(u+vec2(0.,p.y)),1e-4) - pos, pb = pos - cam - (ra - ry*2.*p.y)/max(iz(u-vec2(0.,p.y)),1e-4);',
         '    vec3 dx = dot(pd,pd) < dot(pi,pi) ? pd : pi, dy = dot(pa,pa) < dot(pb,pb) ? pa : pb; vec3 N = normalize(cross(dx,dy)); if (dot(N,dir) > 0.) N = -N;',
         '    bool piso = dep >= .999999 || (N.y > .97 && m.y < .3);',
         '    float cosv = max(abs(dot(N,dir)), .12), pie = dist*ang/e/ (piso ? sqrt(cosv) : cosv);',
@@ -579,8 +586,12 @@
         '      for (int i = 0; i < 7; i++) { float a = gi + float(i)*2.4, r = rp*(float(i)+.7)/7.; vec2 a2 = u + vec2(cos(a),sin(a))*r/res; float zs = iz(a2); if (zs > .001 && zs < z*2.) { vec3 d = cam + rayo(a2)/zs - pos; float L = length(d); sombra += max(0., dot(N,d)/max(L,1e-3) - .12) * smoothstep(1.9*e, .3*e, L); } }',
         '      sombra = clamp(sombra/7.*2.1, 0., 1.);',
         '    #endif',
+        // Primero se decide si este punto esta dibujado o con color; despues se calcula solo lo que hace falta.
+        '    float df = distance(m.xz, foco), ir = 0., dp = 1e4; zona = max(fijo, smoothstep(.93,1.,avance));',
+        '    if (zona < .999 || pulso.w > .001) { ir = (fbm(m.xz*.07)-.5)*26. + (trazo(m.zx, pie, 24., .5)-.5)*7.; dp = distance(m.xz, pulso.xy) + ir*.6; zona = max(max(zona, smoothstep(3.,-3., df + ir - radio)), smoothstep(4.,-4., dp - pulso.z)*pulso.w); }',
         // --- dibujado: papel, lapiz y plumon ---
-        '    float osc = clamp((.80-lum)*1.25, 0., .85); dib = papel;',
+        '    if (zona < .995) {',
+        '    float osc = clamp((.80-lum)*1.25, 0., .85);',
         '    vec3 clr = clamp(mix(vec3(lum), c, 1.5)*.55+.45, 0., 1.);',
         '    float mano = smoothstep(.22,.66, vn(q*.55+3.)); float resto = trazo(vec2(q.x*.5+q.y, q.y*.5-q.x), pie, 13., .56)*.55 + .45*calco(q, pie*.7, .75);',
         '    float quedo = smoothstep(.40,.62, vn(floor(m.xz/9.)*3.7 + .5)); dib = mix(dib, clr, resto*(piso ? .34 : .34 + .60*quedo)*(.55+.45*mano));',      // algunas casas alcanzaron a pintarse
@@ -592,26 +603,24 @@
         '      dib = mix(dib, tinta, tab*.62);',
         '    }',
         '    dib = mix(dib, tinta*.9, trazo(vec2(q.x-q.y, q.x+q.y)*.7, pie, 9., clamp(sombra*.95,0.,.8))*.5);',
-        '    dib = mix(dib, papel, smoothstep(.15,1.,niebla)*.97);',
+        '    dib = mix(dib, papel, smoothstep(.15,1.,niebla)*.97); }',
         // --- con color: lo que ya fue contado ---
-        '    float mk = trazo(q*vec2(.8,1.), pie, 17., .5); pin = pow(c, vec3(.88)); pin *= 1. - .028*mk*(1.-niebla); pin += (pap-.5)*.05; pin = mix(pin, pin*vec3(.52,.50,.66), sombra*(1.-niebla)*.85);',
+        '    float mk = zona > .005 ? trazo(q*vec2(.8,1.), pie, 17., .5) : 0.; pin = pow(c, vec3(.88)); pin *= 1. - .028*mk*(1.-niebla); pin += (pap-.5)*.05; pin = mix(pin, pin*vec3(.52,.50,.66), sombra*(1.-niebla)*.85);',
         '    if (calle > .5 && dentro < .5 && niebla < .95) {',                                                                                       // hormigon mojado: charcos
         '      float ch = fbm(m.xz*.21 + 4.7) + (vn(m.xz*1.3)-.5)*.05, agua = smoothstep(.645,.655,ch), orilla = smoothstep(.630,.645,ch)*(1.-agua);',
         '      if (agua > .01) { vec3 on = normalize(vec3((vn(m.xz*5.+uv0)-.5)*.035, 1., (vn(m.zx*5.-uv0)-.5)*.035)); vec4 rf = reflejo(pos, reflect(dir, on)); float fr = .38 + .55*pow(1.-max(-dir.y,0.), 3.);',
         '        pin = mix(pin, mix(pin*.62, rf.rgb*vec3(.86,.90,.96), fr), agua);',
-        '        float rl = dot(rf.rgb, vec3(.3,.59,.11)); dib = mix(dib, mix(papel, vec3(.60,.73,.92), trazo(vec2(m.x*.6,m.z*2.), pie, 12., .30 + rf.a*clamp(.95-rl,0.,.5))*.8), agua); }',
+        '        float rl = dot(rf.rgb, vec3(.3,.59,.11)); if (zona < .995) dib = mix(dib, mix(papel, vec3(.60,.73,.92), trazo(vec2(m.x*.6,m.z*2.), pie, 12., .30 + rf.a*clamp(.95-rl,0.,.5))*.8), agua); }',
         '      pin *= 1. - orilla*.22; dib = mix(dib, tinta, orilla*smoothstep(90.,20.,dist/e)*.55);',
         '    }',
         '    if (marca > .5) {',                                                                                                                    // humedal: el raso refleja lo mismo que los charcos, con sus pliegues
         '      vec2 w = m.xz; float g0 = ola(w); vec3 on = normalize(vec3((g0-ola(w+vec2(.4,0.)))*.10, 1., (g0-ola(w+vec2(0.,.4)))*.10)); vec4 rf = reflejo(pos, reflect(dir, on));',
         '      float fr = .30 + .60*pow(1.-max(-dir.y,0.), 2.5); pin = mix(pin, rf.rgb*vec3(.72,.82,1.), fr*(1.-niebla*.5)); }',
-        '    float df = distance(m.xz, foco); pin += vec3(.075,.05,.012)*smoothstep(60.,0.,df)*(1.-niebla)*(1.-dentro);',                             // luz calida alrededor del CECOF
+        '    pin += vec3(.075,.05,.012)*smoothstep(60.,0.,df)*(1.-niebla)*(1.-dentro);',                             // luz calida alrededor del CECOF
         '    if (luzI > .001 && niebla < .98) { vec3 Lv = luzP - m; float L2 = dot(Lv,Lv); pin += max(1.12-pin, 0.)*(pin*1.7 + .05)*vec3(1.,.66,.32)*(max(dot(N, Lv/sqrt(L2)), 0.)*.85 + .15)*luzI*1.75/(1. + L2*.045)*smoothstep(-1.35,-1.05, dot(m.xz - luzP.xz, luzU)); }',      // luz de la puerta del CECOSF sobre el muro, la vereda y la calle
-        '    float ir = (fbm(m.xz*.07)-.5)*26. + (trazo(m.zx, pie, 24., .5)-.5)*7.; zona = max(smoothstep(3.,-3., df + ir - radio), smoothstep(.93,1.,avance));',
-        '    float dp = distance(m.xz, pulso.xy) + ir*.6; zona = max(zona, smoothstep(4.,-4., dp - pulso.z)*pulso.w);',
         '    pin += vec3(1.,.80,.35)*smoothstep(5.,0.,abs(dp - pulso.z))*pulso.w*.5;',
         '  }',
-        '  zona = max(zona, max(max(dentro, marca), vivo*.86*(1.-niebla))); vec3 r = mix(dib, pin, zona);',
+        '  zona = max(zona, fijo); vec3 r = mix(dib, pin, zona);',
         // --- linea: dos pasadas de plumon que no calzan del todo ---
         '  float g = 1.25*gro; vec2 o2 = tiembla*1.9 + vec2(1.3,-.9)*gro/res; float li = borde(u+tiembla, g); float l2 = borde(u+o2, g*.75) * smoothstep(.45,.7, vn(du*.6+9.));',
         '  float lej = exp(-max(0., (cielo ? 0. : dist/e) - 25.)/75.); if (cielo) { float zz = max(iz(u+vec2(g,0.)/res), max(iz(u-vec2(g,0.)/res), max(iz(u+vec2(0.,g)/res), iz(u-vec2(0.,g)/res)))); lej = zz > .0004 ? exp(-max(0.,1./zz/e-25.)/75.) : 0.; niebla = 0.; }',
@@ -641,6 +650,17 @@
     }
     if (AFRAME.utils.device.isMobile()) R.setPixelRatio(Math.min(window.devicePixelRatio, BAJA ? 1 : 1.5));
     R.info.autoReset = false;
+    /* RESOLUCION AUTOMATICA: si el equipo no llega a 36 cuadros por segundo, el barrio se dibuja con menos pixeles (hasta 65 %) y se estira a la pantalla. Los textos y botones no cambian.
+       Vuelve a subir si sobra velocidad, con un maximo de dos intentos para que no este cambiando a cada rato. */
+    var baseP = R.getPixelRatio(), fija = parseFloat(q.get('res')), aj = { n: 0, t: 0, bien: 0, mal: 0, subidas: 0 }; est.escala = fija > 0 ? Math.max(0.3, Math.min(1, fija)) : 1; if (est.escala < 1) R.setPixelRatio(baseP * est.escala);
+    function ajustar(ms) {
+      if (fija > 0 || ms > 400 || document.hidden) return; aj.n++; aj.t += ms; if (aj.t < 1200) return;
+      var fps = aj.n * 1000 / aj.t, e0 = est.escala; aj.n = aj.t = 0; est.fps = Math.round(fps); if (performance.now() < aj.libre) return;
+      if (fps < 36) { aj.bien = 0; if (fps < 25 || ++aj.mal >= 2) { aj.mal = 0; est.escala = Math.max(0.65, e0 * Math.max(0.80, Math.min(0.94, Math.sqrt(fps / 42)))); } }   // una caida breve no cuenta: tiene que repetirse
+      else if (aj.mal = 0, fps > 57 && e0 < 1) { if (++aj.bien >= 7 && aj.subidas < 2) { aj.subidas++; aj.bien = 0; est.escala = Math.min(1, e0 * 1.14); } } else aj.bien = 0;
+      if (est.escala !== e0) { R.setPixelRatio(baseP * est.escala); aj.libre = performance.now() + 700; }
+    }
+    aj.libre = performance.now() + 9000;   // la carga inicial no cuenta
 
     /* PREPARAR EL BARRIO: la primera vez que se sale de la sala, la tarjeta grafica compilaba de golpe todos los materiales y el juego se congelaba (~2 s medidos).
        Ahora se compilan en segundo plano mientras se ve la portada, y se dibuja una vez todo el barrio en una imagen diminuta que nadie ve. ?preparar=no lo desactiva. */
@@ -667,7 +687,7 @@
     };
     function pintar(s, c) {
       if (s !== sc.object3D || c !== sc.camera || !est.activo || R.xr.isPresenting || R.getRenderTarget()) { if (s === sc.object3D) R.info.reset(); return orig.call(R, s, c); }
-      var ya = performance.now(), dt = Math.min(100, ya - ant); ant = ya;
+      var ya = performance.now(), dt = Math.min(100, ya - ant); ajustar(ya - ant); ant = ya;
       R.getDrawingBufferSize(tam); if (!rt || rt.width !== tam.x || rt.height !== tam.y) destino(tam.x, tam.y);
       est.tN -= dt; if (est.n < 0 || est.tN < 0) { est.n = voces(); est.tN = 500; }
       var i = Math.floor(est.n), rF = RADIOS[i] + (RADIOS[Math.min(9, i + 1)] - RADIOS[i]) * (est.n - i), aF = Math.max(0, est.n - 1) / 8, k = est.listo ? 1 - Math.exp(-dt / 1800) : 1; est.listo = true;
